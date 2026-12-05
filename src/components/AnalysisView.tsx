@@ -3,6 +3,8 @@ import { analyzeTeam, type ThreatInfo } from '../lib/analysis';
 import { validateTeam } from '../lib/regulation';
 import { exportTeam, importTeam, type TeamMember } from '../lib/team';
 import { MemberEditor } from './MemberEditor';
+import { MemberDetail } from './MemberDetail';
+import { SPECIES } from '../lib/dex';
 import { CoverageGrid, DefenseTable, FeedbackList, IssueList, MatchupTable, SpeedList } from './Panels';
 
 interface Props {
@@ -82,6 +84,18 @@ export function AnalysisView({ team, setTeam, threats }: Props) {
             <h2>공격 범위</h2>
             <p className="muted small">타입별로 가장 잘 들어가는 배율과 효과가 굉장한 기술을 가진 포켓몬입니다.</p>
             <CoverageGrid rows={analysis.coverage} />
+          </section>
+          <section>
+            <h2>포켓몬별 내구·결정력</h2>
+            <p className="muted small">포켓몬마다 펼쳐서 보세요. 사용률 상위 3마리(같은 포켓몬 제외)와 주고받는 피해를 함께 보여 줍니다.</p>
+            <div className="detail-list">
+              {members.map((m, i) => (
+                <div key={i} className="detail-item">
+                  <strong>{SPECIES[m.speciesId]?.ko}</strong>
+                  <MemberDetail member={m} threats={threats} />
+                </div>
+              ))}
+            </div>
           </section>
           <section>
             <h2>스피드 (레벨 50 실수치)</h2>

@@ -77,7 +77,7 @@ export interface GeneratedSet {
   itemPrefs: string[];
 }
 
-function chooseMoves(form: Species, base: Species, role: string, pool: string[], locked: string[] = []): string[] {
+function chooseMoves(form: Species, base: Species, role: string, pool: string[], locked: string[] = [], attacksOnly = false): string[] {
   const side = attackSide(form);
   const moves = pool.map((id) => MOVES[id]).filter((m): m is Move => !!m);
   const isSetupRole = role.includes('Setup');
@@ -112,7 +112,7 @@ function chooseMoves(form: Species, base: Species, role: string, pool: string[],
       if (IN('hazard', m.id) && chosen.some((c) => IN('hazard', c.id))) return -1;
       if (IN('status', m.id) && chosen.some((c) => IN('status', c.id))) return -1;
       const statusCount = chosen.filter((c) => c.category === 'Status').length;
-      const statusCap = isSupport ? 3 : isSetupRole ? 2 : 1;
+      const statusCap = attacksOnly ? 0 : isSupport ? 3 : isSetupRole ? 2 : 1;
       if (statusCount >= statusCap) return -1;
       if (!isSupport && !isSetupRole) v *= 0.7;
       return v;
@@ -171,13 +171,15 @@ export interface SetOptions {
   natureId?: string;
   /** 고정할 기술 (나머지는 자동) */
   moveIds?: string[];
+  /** 원하는 역할 */
+  role?: string;
 }
 
 const cache = new Map<string, GeneratedSet | undefined>();
 
 /** 표준 세트 생성 (결과는 복사본이라 수정해도 됨) */
 export function generateSet(speciesId: string, opts: SetOptions = {}): GeneratedSet | undefined {
-  const key = JSON.stringify([speciesId, opts.mega ?? false, opts.megaStoneId ?? '', opts.itemId ?? '', opts.abilityId ?? '', opts.natureId ?? '', opts.moveIds ?? []]);
+  const key = JSON.stringify([speciesId, opts.mega ?? false, opts.megaStoneId ?? '', opts.itemId ?? '', opts.abilityId ?? '', opts.natureId ?? '', opts.moveIds ?? [], opts.role ?? '']);
   if (!cache.has(key)) cache.set(key, makeSet(speciesId, opts));
   const s = cache.get(key);
   return s && { ...s, itemPrefs: [...s.itemPrefs], member: { ...s.member, sp: { ...s.member.sp }, moveIds: [...s.member.moveIds] } };
@@ -207,12 +209,24 @@ function makeSet(speciesId: string, opts: SetOptions): GeneratedSet | undefined 
   const locked = (opts.moveIds ?? []).filter((id) => MOVES[id]);
   let role: string = rset?.role ?? inferRole(form);
   let pool = rset && rset.movepool.length >= 4 ? rset.movepool : learnset(speciesId);
+  if (opts.role && opts.role !== role) {
+    role = opts.role;
+    const match = randomSets.find((r) => r.role === opts.role);
+    pool = match && match.movepool.length >= 4 ? match.movepool : learnset(speciesId);
+  }
   // 랭크업 기술을 직접 넣었으면 랭크업 에이스로 구성
   if (locked.some((id) => IN('setup', id)) && !role.includes('Setup')) {
     role = form.baseStats.spe >= 80 ? 'Setup Sweeper' : 'Bulky Setup';
     pool = randomSets.find((r) => r.role.includes('Setup'))?.movepool ?? learnset(speciesId);
   }
-  const moveIds = chooseMoves(form, base, role, [...new Set([...pool, ...locked])], locked);
+  if (role === 'Fast Support' && form.baseStats.spe < 80) role = 'Bulky Support';
+  // 랭크업 역할에서 쓸 랭크업 기술이 후보에 없으면 배울 수 있는 기술 전체에서 찾음
+  if (role.includes('Setup') && !pool.some((id) => IN('setup', id))) pool = learnset(speciesId);
+  const moveIds = chooseMoves(form, base, role, [...new Set([...pool, ...locked])], locked, !!fixedItem?.startsWith('choice'));
+  // 랭크업 역할인데 랭크업 기술이 없으면 일반 어태커로
+  if (role.includes('Setup') && !moveIds.some((id) => IN('setup', id))) {
+    role = form.baseStats.spe >= 80 ? 'Fast Attacker' : 'Bulky Attacker';
+  }
 
   const side = attackSide(form);
   const atkStat: StatID = side === 'Physical' ? 'atk' : 'spa';

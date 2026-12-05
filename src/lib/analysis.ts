@@ -123,6 +123,10 @@ export interface ThreatInfo {
   setMoves: string[];
   role: string;
   speed: number;
+  /** 데미지 계산용 예상 세트 */
+  member?: TeamMember;
+  /** 사용자가 직접 지목한 상대 */
+  targeted?: boolean;
 }
 
 export function threatInfo(id: string, rank: number): ThreatInfo | undefined {
@@ -136,7 +140,7 @@ export function threatInfo(id: string, rank: number): ThreatInfo | undefined {
     const m = MOVES[id2];
     if (m && attackPower(m) > 0) attackTypes.add(m.type);
   }
-  return { id, rank, species: form, attackTypes: [...attackTypes], setMoves, role: set?.role ?? '', speed: maxSpeed(form) };
+  return { id, rank, species: form, attackTypes: [...attackTypes], setMoves, role: set?.role ?? '', speed: maxSpeed(form), member: set?.member };
 }
 
 /** 위협 대응 점수: 받아주기 1.5 + 약점 찌르기 1 + 먼저 약점 찌르기 1.5 − 약점 노출 4마리 이상 1 */

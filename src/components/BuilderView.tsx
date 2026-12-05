@@ -2,7 +2,10 @@ import { useMemo, useState } from 'react';
 import {
   ABILITIES, ITEMS, MOVES, NATURES, SPECIES, STAT_KO, TYPE_KO, findAbility, learnset, megaFormFor, toID,
 } from '../lib/dex';
-import { MAX_MEGA, buildTeam, type BuildResult, type CoreInput } from '../lib/builder';
+import { MAX_MEGA, buildTeams, type BuildResult, type CoreInput } from '../lib/builder';
+import { analyzeTeam } from '../lib/analysis';
+import { parseIntent } from '../lib/intent';
+import { MemberDetail } from './MemberDetail';
 import type { ThreatInfo } from '../lib/analysis';
 import { assignItems, generateSet } from '../lib/sets';
 import type { TeamMember } from '../lib/team';
@@ -87,19 +90,53 @@ function CoreDetails({ core, onChange }: { core: CoreInput; onChange: (c: CoreIn
   );
 }
 
+/** 쓰고 싶은 이유 입력 + 이해한 내용 미리보기 */
+function NoteBox({ core, onChange }: { core: CoreInput; onChange: (c: CoreInput) => void }) {
+  const intent = useMemo(() => parseIntent(core.note ?? '', core.speciesId), [core.note, core.speciesId]);
+  return (
+    <div className="note-box">
+      <label className="muted small" htmlFor={`note-${core.speciesId}`}>이 포켓몬을 쓰고 싶은 이유 (선택)</label>
+      <textarea
+        id={`note-${core.speciesId}`}
+        rows={3}
+        value={core.note ?? ''}
+        placeholder="예: 비 파티 에이스로 쓰고 싶어요. 누리레느 잡으려고 넣었고, 파도타기는 꼭 넣고 싶어요."
+        onChange={(e) => onChange({ ...core, note: e.target.value })}
+      />
+      {intent.understood.length > 0 && (
+        <div className="understood">
+          <span className="muted small">이렇게 반영할게요</span>
+          {intent.understood.map((u) => <span key={u} className="chip static">{u}</span>)}
+        </div>
+      )}
+      {(core.note ?? '').trim() && intent.understood.length === 0 && (
+        <p className="muted small">아직 반영할 내용을 찾지 못했습니다. 역할(에이스, 막이, 기점), 파티 종류(비·모래·트릭룸·대면), 잡고 싶은 상대, 기술·도구 이름을 적어 보세요.</p>
+      )}
+    </div>
+  );
+}
+
 export function BuilderView({ threats, usageRanking, onUseTeam }: Props) {
   const [cores, setCores] = useState<(CoreInput | undefined)[]>([undefined, undefined]);
-  const [result, setResult] = useState<BuildResult>();
+  const [results, setResults] = useState<BuildResult[]>([]);
+  const [sel, setSel] = useState(0);
   const [busy, setBusy] = useState(false);
 
   const chosen = cores.filter((c): c is CoreInput => !!c);
   const sameBase = chosen.length === 2 && SPECIES[chosen[0].speciesId]?.baseSpecies === SPECIES[chosen[1].speciesId]?.baseSpecies;
   const sameItem = chosen.length === 2 && !!chosen[0].itemId && chosen[0].itemId === chosen[1].itemId;
+  const result = results[sel];
+
+  const scores = useMemo(
+    () => results.map((r) => analyzeTeam(r.picks.map((p) => p.set.member), threats).metaScore),
+    [results, threats],
+  );
 
   const run = () => {
     setBusy(true);
     setTimeout(() => {
-      setResult(buildTeam({ cores: chosen, threats, usageRanking }));
+      setResults(buildTeams({ cores: chosen, threats, usageRanking }, 3));
+      setSel(0);
       setBusy(false);
     }, 10);
   };
@@ -111,20 +148,21 @@ export function BuilderView({ threats, usageRanking, onUseTeam }: Props) {
     const picks = result.picks.map((p, i) => (i === slot ? { ...p, set, reasons: ['직접 바꾼 포켓몬'], alternatives: [] } : p));
     const fixed = picks.map((p, i) => (i === slot ? megaStoneId : p.set.member.itemId));
     assignItems(picks.map((p) => p.set), fixed);
-    setResult({ ...result, picks });
+    setResults(results.map((r, k) => (k === sel ? { ...r, picks } : r)));
   };
 
   const megaNames = result?.picks
     .map((p) => SPECIES[p.set.member.speciesId] && megaFormFor(SPECIES[p.set.member.speciesId], p.set.member.itemId))
     .filter(Boolean).map((f) => f!.ko) ?? [];
+  const coreCount = chosen.length;
 
   return (
     <div className="view">
       <section>
         <h2>파티 자동 구성</h2>
         <p className="muted">
-          쓰고 싶은 포켓몬을 1~2마리 고르면, 약점 보완 · 공격 범위 · 사용률 상위권 대응 · 역할 분담을 따져 나머지를 채웁니다.
-          메가진화 포켓몬도 후보에 포함하며, 선출 폭을 위해 메가 후보를 최대 {MAX_MEGA}마리까지 넣습니다.
+          쓰고 싶은 포켓몬을 1~2마리 고르고, 원하면 쓰고 싶은 이유를 적어 주세요. 약점 보완 · 공격 범위 · 사용률 상위권 대응 · 역할 분담에
+          적어 준 내용까지 반영해 서로 다른 파티를 3개 만듭니다. 메가진화 포켓몬도 후보이며 메가 후보는 최대 {MAX_MEGA}마리까지 넣습니다.
         </p>
         <div className="cores">
           {cores.map((c, i) => (
@@ -132,8 +170,9 @@ export function BuilderView({ threats, usageRanking, onUseTeam }: Props) {
               <span className="core-label">핵심 {i + 1}{i === 1 && ' (선택)'}</span>
               <SpeciesPicker
                 value={c?.speciesId}
-                onChange={(id) => setCores(cores.map((x, k) => (k === i ? (id ? { speciesId: id } : undefined) : x)))}
+                onChange={(id) => setCores(cores.map((x, k) => (k === i ? (id ? { speciesId: id, note: x?.note } : undefined) : x)))}
               />
+              {c && <NoteBox core={c} onChange={(nc) => setCores(cores.map((x, k) => (k === i ? nc : x)))} />}
               {c && <CoreDetails core={c} onChange={(nc) => setCores(cores.map((x, k) => (k === i ? nc : x)))} />}
             </div>
           ))}
@@ -147,16 +186,29 @@ export function BuilderView({ threats, usageRanking, onUseTeam }: Props) {
 
       {result && (
         <section>
+          <div className="result-tabs" role="tablist">
+            {results.map((r, k) => (
+              <button key={k} role="tab" aria-selected={k === sel} className={k === sel ? 'active' : ''} onClick={() => setSel(k)}>
+                <span className="rt-title">파티 {String.fromCharCode(65 + k)} <span className="rt-score">환경 대응 {scores[k]}점</span></span>
+                <span className="rt-names">{r.picks.slice(coreCount).map((p) => SPECIES[p.set.member.speciesId]?.ko).join(' · ')}</span>
+              </button>
+            ))}
+          </div>
           <div className="row-between">
             <div>
-              <h2>추천 파티</h2>
+              <h2>파티 {String.fromCharCode(65 + sel)}</h2>
               {megaNames.length > 0 && <p className="muted small">메가진화 후보: {megaNames.join(', ')} · 배틀마다 선출한 포켓몬 중 1마리만 메가진화</p>}
+              {result.intents.some((it) => it.understood.length > 0) && (
+                <p className="muted small">
+                  반영한 요청: {[...result.intents.flatMap((i) => i.understood)].join(' · ')}
+                </p>
+              )}
             </div>
             <button className="primary" onClick={() => onUseTeam(result.picks.map((p) => p.set.member))}>이 파티 분석하기 →</button>
           </div>
           <div className="cards">
             {result.picks.map((p, i) => (
-              <SetCard key={i} member={p.set.member} role={p.set.role}>
+              <SetCard key={`${sel}-${i}`} member={p.set.member} role={p.set.role}>
                 <ul className="reasons">
                   {p.reasons.map((r, k) => <li key={k}>{r}</li>)}
                 </ul>
@@ -168,6 +220,7 @@ export function BuilderView({ threats, usageRanking, onUseTeam }: Props) {
                     ))}
                   </div>
                 )}
+                <MemberDetail member={p.set.member} threats={threats} />
               </SetCard>
             ))}
           </div>

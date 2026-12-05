@@ -114,3 +114,55 @@ describe('핵심 포켓몬 세부 설정', () => {
     expect(new Set(r.picks.map((p) => p.set.member.itemId)).size).toBe(6);
   });
 });
+
+import { buildTeams } from './builder';
+import { parseIntent } from './intent';
+import { calcDamage, combatant, firepower } from './damage';
+import { MOVES } from './dex';
+
+describe('쓰고 싶은 이유 해석', () => {
+  it('역할·파티 종류·상대·기술을 읽는다', () => {
+    const i = parseIntent('비 파티 에이스로 쓰고 싶어요. 누리레느 잡으려고 넣었어요. 웨이브태클은 꼭', 'basculegion');
+    expect(i.styles).toContain('rain');
+    expect(i.role).toBe('Setup Sweeper');
+    expect(i.targets).toContain('primarina');
+    expect(i.lockMoves).toContain('wavecrash');
+  });
+  it('부정 표현은 빼고 읽는다', () => {
+    const i = parseIntent('사이클보다 대면 위주로, 메가 말고', 'garchomp');
+    expect(i.styles).toEqual(['offense']);
+    expect(i.mega).toBe(false);
+  });
+});
+
+describe('여러 파티', () => {
+  it('서로 다른 파티를 3개 만든다', () => {
+    const rs = buildTeams({ cores: [{ speciesId: 'garchomp' }], threats, usageRanking: USAGE_MD.ranking }, 3);
+    expect(rs.length).toBe(3);
+    const sigs = rs.map((r) => r.picks.map((p) => p.set.member.speciesId).sort().join());
+    expect(new Set(sigs).size).toBe(3);
+    for (const r of rs) {
+      expect(r.picks[0].set.member.speciesId).toBe('garchomp');
+      expect(validateTeam(r.picks.map((p) => p.set.member)).filter((x) => x.severity === 'error')).toEqual([]);
+    }
+  });
+  it('트릭룸·비 요청이 반영된다', () => {
+    const [rain] = buildTeams({ cores: [{ speciesId: 'basculegion', note: '비 파티로 쓰고 싶어' }], threats, usageRanking: USAGE_MD.ranking }, 1);
+    expect(rain.picks.some((p) => ['pelipper', 'politoed'].includes(p.set.member.speciesId))).toBe(true);
+  });
+});
+
+describe('데미지 계산', () => {
+  it('결정력과 피해량이 상식적인 범위', () => {
+    const chomp = combatant({ speciesId: 'garchomp', natureId: 'jolly', sp: { hp: 2, atk: 32, def: 0, spa: 0, spd: 0, spe: 32 }, moveIds: ['earthquake'] })!;
+    const tran = combatant({ speciesId: 'heatran', natureId: 'modest', sp: { hp: 32, atk: 0, def: 2, spa: 32, spd: 0, spe: 0 }, moveIds: [], abilityId: 'flashfire' })!;
+    // 공격 실수치 182 × 위력 100 × 자속 1.5
+    expect(firepower(chomp, MOVES.earthquake)).toBe(27300);
+    const d = calcDamage(chomp, MOVES.earthquake, tran)!;
+    expect(d.eff).toBe(4);
+    expect(d.minPct).toBeGreaterThan(100);
+    expect(d.ko).toBe('확정 1타');
+    const resisted = calcDamage(chomp, MOVES.dragonclaw, tran)!;
+    expect(resisted.maxPct).toBeLessThan(25);
+  });
+});

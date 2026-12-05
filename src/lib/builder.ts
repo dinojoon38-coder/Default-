@@ -3,7 +3,8 @@
 import { MOVES, SELECTABLE_SPECIES, SPECIES, TYPES, TYPE_KO, josa, typeEffectiveness, type Species, type TypeName } from './dex';
 import { battleForm, calcStats } from './team';
 import { MOVE_GROUPS, assignItems, attackPower, setVariants, type GeneratedSet } from './sets';
-import { defensiveMult, threatScore, type ThreatInfo } from './analysis';
+import { defensiveMult, threatInfo, threatScore, type ThreatInfo } from './analysis';
+import { STYLE_KO, mergeIntents, parseIntent, type Intent, type Style } from './intent';
 
 interface Profile {
   key: string;
@@ -23,6 +24,8 @@ interface Profile {
   faster: boolean[];
   exposed: boolean[];
   strength: number;
+  abilityId: string;
+  moveIds: string[];
 }
 
 const TIER_BONUS: Record<string, number> = { Uber: 2.5, OU: 2.5, '(OU)': 2.2, UUBL: 2, UU: 1.5, RU: 0.6 };
@@ -64,10 +67,48 @@ function makeProfile(set: GeneratedSet, threats: ThreatInfo[], usageRank: Map<st
     faster: threats.map((t) => speed > t.speed),
     exposed: threats.map((t) => t.attackTypes.some((ty) => defensiveMult(form, abilityId, ty) > 1)),
     strength,
+    abilityId: abilityId ?? '',
+    moveIds: set.member.moveIds,
   };
 }
 
-interface Ctx { threats: ThreatInfo[]; typeWeight: number[]; threatWeight: number[] }
+interface Ctx {
+  threats: ThreatInfo[];
+  typeWeight: number[];
+  threatWeight: number[];
+  styles: Style[];
+  /** 이전 추천에 쓰인 포켓몬 (다양성용 감점) */
+  avoid: Set<string>;
+  coreCount: number;
+}
+
+const WEATHER: Partial<Record<Style, { setter: string[]; abuser: string[]; types: TypeName[] }>> = {
+  rain: { setter: ['drizzle'], abuser: ['swiftswim', 'raindish', 'dryskin'], types: ['Water'] },
+  sun: { setter: ['drought', 'megasol'], abuser: ['chlorophyll', 'solarpower', 'protosynthesis'], types: ['Fire', 'Grass'] },
+  sand: { setter: ['sandstream'], abuser: ['sandrush', 'sandforce'], types: ['Rock', 'Ground', 'Steel'] },
+  snow: { setter: ['snowwarning'], abuser: ['slushrush', 'icebody'], types: ['Ice'] },
+};
+
+function styleScore(team: Profile[], styles: Style[]): number {
+  let s = 0;
+  for (const st of styles) {
+    const w = WEATHER[st];
+    if (w) {
+      if (team.some((p) => w.setter.includes(p.abilityId))) s += 8;
+      s += Math.min(4, team.filter((p) => w.abuser.includes(p.abilityId) || p.form.types.some((t) => w.types.includes(t))).length) * 1.5;
+    } else if (st === 'trickroom') {
+      if (team.some((p) => p.moveIds.includes('trickroom'))) s += 8;
+      s += team.filter((p) => p.form.baseStats.spe <= 60).length * 1.5 - team.filter((p) => p.form.baseStats.spe >= 100).length;
+    } else if (st === 'offense') {
+      s += team.filter((p) => /Fast|Setup Sweeper|Wallbreaker/.test(p.set.role)).length * 1.2;
+    } else if (st === 'balance') {
+      s += Math.min(3, team.filter((p) => p.tags.has('pivot')).length) * 1.5 + Math.min(3, team.filter((p) => p.tags.has('recovery')).length);
+    } else if (st === 'stall') {
+      s += team.filter((p) => p.tags.has('recovery')).length * 1.5 + team.filter((p) => p.set.role === 'Bulky Support').length * 1.5;
+    }
+  }
+  return s;
+}
 
 interface Breakdown {
   total: number;
@@ -127,6 +168,8 @@ function evaluate(team: Profile[], ctx: Ctx): Breakdown {
   if (team.length >= 5 && bulky === 0) s -= 2;
 
   s += team.reduce((a, p) => a + p.strength, 0);
+  s += styleScore(team, ctx.styles);
+  s -= team.slice(ctx.coreCount).filter((p) => ctx.avoid.has(p.base.baseSpecies)).length * 4;
   // 메가진화는 배틀당 1번이지만 3마리 선출이라 메가 후보 2마리가 무난
   const megas = team.filter((p) => p.isMega).length;
   if (megas > MAX_MEGA) s -= 100;
@@ -143,6 +186,8 @@ export interface CoreInput {
   abilityId?: string;
   natureId?: string;
   moveIds?: string[];
+  /** 이 포켓몬을 쓰고 싶은 이유 (자유 서술) */
+  note?: string;
 }
 
 export interface BuildOptions {
@@ -150,6 +195,8 @@ export interface BuildOptions {
   threats: ThreatInfo[];
   usageRanking: string[];
   exclude?: string[];
+  /** 이전 추천에 쓰인 포켓몬은 감점 */
+  avoid?: Set<string>;
 }
 
 export interface Alternative { speciesId: string; ko: string; megaStoneId?: string }
@@ -163,7 +210,13 @@ export interface Pick {
   alternatives: Alternative[];
 }
 
-export interface BuildResult { picks: Pick[]; score: number }
+export interface BuildResult {
+  picks: Pick[];
+  score: number;
+  intents: Intent[];
+  styles: Style[];
+  targets: string[];
+}
 
 const TAG_KO: Record<string, string> = {
   hazard: '해저드 설치', removal: '해저드 제거', pivot: '교체 기술', recovery: '회복',
@@ -178,16 +231,36 @@ function megaStoneOf(p: Profile): string | undefined {
 
 export function buildTeam(opts: BuildOptions): BuildResult {
   const usageRank = new Map(opts.usageRanking.map((id, i) => [id, i + 1]));
-  const threats = opts.threats;
+  const intents = opts.cores.map((c) => parseIntent(c.note ?? '', c.speciesId));
+  const { styles, targets } = mergeIntents(intents);
+
+  // 지목한 상대는 순위와 상관없이 가장 높은 가중치
+  const threats: ThreatInfo[] = opts.threats.map((t) => (targets.includes(t.id) ? { ...t, targeted: true } : t));
+  for (const id of targets) {
+    if (!threats.some((t) => t.id === id)) {
+      const info = threatInfo(id, threats.length + 1);
+      if (info) threats.push({ ...info, targeted: true });
+    }
+  }
   const typeWeight = TYPES.map((t) => 1 + 0.12 * threats.slice(0, 12).filter((th) => th.attackTypes.includes(t)).length);
-  const threatWeight = threats.map((t) => 1.2 / Math.sqrt(t.rank));
-  const ctx: Ctx = { threats, typeWeight, threatWeight };
+  const threatWeight = threats.map((t) => (t.targeted ? 4 : 1.2 / Math.sqrt(t.rank)));
+  const ctx: Ctx = { threats, typeWeight, threatWeight, styles, avoid: opts.avoid ?? new Set(), coreCount: opts.cores.length };
   const profile = (s: GeneratedSet) => makeProfile(s, threats, usageRank);
 
-  // 핵심 포켓몬: 도구를 정하지 않았으면 메가 없음/메가스톤별 변형을 모두 시도
-  const coreVariants = opts.cores.map((c) =>
-    setVariants(c.speciesId, { itemId: c.itemId, abilityId: c.abilityId, natureId: c.natureId, moveIds: c.moveIds })
-      .map(profile).filter((x): x is Profile => !!x));
+  // 핵심 포켓몬: 직접 정한 값 > 설명글에서 읽은 값 > 자동. 도구가 없으면 메가 없음/메가스톤별 변형을 모두 시도
+  const coreVariants = opts.cores.map((c, i) => {
+    const it = intents[i];
+    const moveIds = [...new Set([...(c.moveIds ?? []), ...it.lockMoves])].slice(0, 4);
+    const variants = setVariants(c.speciesId, {
+      itemId: c.itemId ?? it.lockItem,
+      abilityId: c.abilityId ?? it.lockAbility,
+      natureId: c.natureId,
+      moveIds,
+      role: it.role,
+    }).map(profile).filter((x): x is Profile => !!x);
+    const filtered = it.mega === undefined ? variants : variants.filter((v) => v.isMega === it.mega);
+    return filtered.length ? filtered : variants;
+  });
   let starts: Profile[][] = [[]];
   for (const variants of coreVariants) {
     starts = starts.flatMap((team) => variants.map((v) => [...team, v]));
@@ -258,7 +331,12 @@ export function buildTeam(opts: BuildOptions): BuildResult {
       const newSE = [...after.seTypes].filter((t) => !before.seTypes.has(t));
       if (newSE.length) reasons.push(`${newSE.map((t) => TYPE_KO[t]).join('·')} 타입 약점 찌르기 추가`);
       const newThreats = threats.filter((_, k) => after.threatOk[k] && !before.threatOk[k]);
-      if (newThreats.length) reasons.push(`환경 ${newThreats.slice(0, 3).map((t) => `${t.rank}위 ${t.species.ko}`).join(', ')} 대응`);
+      const newTargets = newThreats.filter((t) => t.targeted);
+      if (newTargets.length) reasons.push(`지목한 상대 ${newTargets.map((t) => t.species.ko).join(', ')} 대응`);
+      const newRanked = newThreats.filter((t) => !t.targeted);
+      if (newRanked.length) reasons.push(`환경 ${newRanked.slice(0, 3).map((t) => `${t.rank}위 ${t.species.ko}`).join(', ')} 대응`);
+      const styleGain = styleScore(best.slice(0, i + 1), styles) - styleScore(best.slice(0, i), styles);
+      if (styleGain >= 3) reasons.push(`${styles.map((st) => STYLE_KO[st]).join('·')} 구성에 맞음`);
       const newTags = [...after.tags].filter((t) => !before.tags.has(t) && TAG_KO[t]);
       if (newTags.length) reasons.push(`${newTags.map((t) => TAG_KO[t]).join(', ')} 역할`);
       const rank = usageRank.get(p.base.id);
@@ -293,5 +371,24 @@ export function buildTeam(opts: BuildOptions): BuildResult {
   const fixed = picks.map((pk) => pk.lockedItem ?? (best[picks.indexOf(pk)].isMega ? pk.set.member.itemId : undefined));
   assignItems(picks.map((pk) => pk.set), fixed);
 
-  return { picks, score: Math.round(evaluate(best, ctx).total) };
+  return { picks, score: Math.round(evaluate(best, ctx).total), intents, styles, targets };
+}
+
+/** 서로 다른 파티 여러 개: 앞선 추천에 나온 포켓몬은 감점해 다른 조합을 찾음 */
+export function buildTeams(opts: BuildOptions, count = 3): BuildResult[] {
+  const results: BuildResult[] = [];
+  const avoid = new Set<string>();
+  const seen = new Set<string>();
+  for (let k = 0; k < count + 2 && results.length < count; k++) {
+    const r = buildTeam({ ...opts, avoid: new Set(avoid) });
+    const sig = r.picks.map((p) => p.set.member.speciesId).sort().join('|');
+    r.picks.slice(opts.cores.length).forEach((p) => {
+      const b = SPECIES[p.set.member.speciesId]?.baseSpecies;
+      if (b) avoid.add(b);
+    });
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    results.push(r);
+  }
+  return results;
 }
