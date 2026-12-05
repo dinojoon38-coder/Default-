@@ -127,20 +127,27 @@ export interface ThreatInfo {
   member?: TeamMember;
   /** 사용자가 직접 지목한 상대 */
   targeted?: boolean;
+  /** 사용자 샘플 세트 사용 중 */
+  sample?: boolean;
 }
 
-export function threatInfo(id: string, rank: number): ThreatInfo | undefined {
+/** override: 사용자가 저장한 샘플을 예상 세트 대신 사용 */
+export function threatInfo(id: string, rank: number, override?: TeamMember): ThreatInfo | undefined {
   const sp = SPECIES[id];
   if (!sp) return undefined;
-  const set = generateSet(id, { mega: true });
-  const form = set?.member.itemId ? (battleForm(set.member) ?? sp) : sp;
-  const setMoves = set?.member.moveIds ?? [];
+  const set = override ? undefined : generateSet(id, { mega: true });
+  const member = override ?? set?.member;
+  const form = member?.itemId ? (battleForm(member) ?? sp) : (override ? SPECIES[override.speciesId] ?? sp : sp);
+  const setMoves = member?.moveIds ?? [];
   const attackTypes = new Set<TypeName>(form.types);
   for (const id2 of setMoves) {
     const m = MOVES[id2];
     if (m && attackPower(m) > 0) attackTypes.add(m.type);
   }
-  return { id, rank, species: form, attackTypes: [...attackTypes], setMoves, role: set?.role ?? '', speed: maxSpeed(form), member: set?.member };
+  const speed = override
+    ? Math.floor(calcStats(form, override).spe * (override.itemId === 'choicescarf' ? 1.5 : 1))
+    : maxSpeed(form);
+  return { id, rank, species: form, attackTypes: [...attackTypes], setMoves, role: set?.role ?? 'Sample', speed, member, sample: !!override };
 }
 
 /** 위협 대응 점수: 받아주기 1.5 + 약점 찌르기 1 + 먼저 약점 찌르기 1.5 − 약점 노출 4마리 이상 1 */

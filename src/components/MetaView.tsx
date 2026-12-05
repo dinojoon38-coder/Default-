@@ -103,9 +103,9 @@ export function MetaView({ threats, usage, custom, onSaveRanking, team }: Props)
                     <strong>{t.species.ko}</strong>
                     {t.species.types.map((ty) => <TypeBadge key={ty} type={ty} />)}
                     <span className="role-chip">{ROLE_KO[t.role] ?? t.role}</span>
-                    <span className="muted small">최속 {t.speed}</span>
+                    <span className="muted small">{t.sample ? `스피드 ${t.speed}` : `최속 ${t.speed}`}</span>
                   </div>
-                  <div className="muted small">예상 기술: {t.setMoves.map((id) => MOVES[id]?.ko).join(', ')}</div>
+                  <div className="muted small">{t.sample ? '내 샘플 기술' : '예상 기술'}: {t.setMoves.map((id) => MOVES[id]?.ko).join(', ')}</div>
                   {m && (
                     <div className="small">
                       <span className={`verdict v-${m.verdict}`}>{VERDICT[m.verdict]}</span>{' '}

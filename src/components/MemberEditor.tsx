@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ABILITIES, ITEMS, MOVES, NATURES, SPECIES, STAT_IDS, STAT_KO, TYPE_KO, findAbility, learnset, megaFormFor, toID,
 } from '../lib/dex';
@@ -20,9 +20,12 @@ interface Props {
   index: number;
   member?: TeamMember;
   onChange: (m: TeamMember | undefined) => void;
+  /** 있으면 「샘플로 저장」 버튼 표시 */
+  onSaveSample?: (m: TeamMember) => void;
 }
 
-export function MemberEditor({ index, member, onChange }: Props) {
+export function MemberEditor({ index, member, onChange, onSaveSample }: Props) {
+  const [saved, setSaved] = useState(false);
   const species = member ? SPECIES[member.speciesId] : undefined;
   const speciesId = member?.speciesId;
   const moveOptions = useMemo(
@@ -117,6 +120,16 @@ export function MemberEditor({ index, member, onChange }: Props) {
           </select>
         ))}
       </div>
+      {onSaveSample && (
+        <div className="editor-foot">
+          <button
+            className="chip save"
+            onClick={() => { onSaveSample(member); setSaved(true); setTimeout(() => setSaved(false), 1500); }}
+          >
+            {saved ? '저장됨 ✓' : '샘플로 저장'}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

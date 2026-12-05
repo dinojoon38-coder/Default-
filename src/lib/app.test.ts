@@ -229,3 +229,22 @@ describe('게임과 같은 데미지 계산', () => {
     expect(calcDamage(fire, MOVES.flamethrower, tran)!.ko).toBe('효과 없음');
   });
 });
+
+import { sampleFor, newSample } from './samples';
+
+describe('독폭주·샘플', () => {
+  it('독폭주는 독 상태에서 물리 기술 위력 2배 (Champions)', () => {
+    const z = { speciesId: 'zangoose', natureId: 'jolly', abilityId: 'toxicboost', itemId: 'toxicorb', sp: { hp: 2, atk: 32, def: 0, spa: 0, spd: 0, spe: 32 }, moveIds: ['facade'] };
+    const chomp = combatant({ speciesId: 'garchomp', natureId: 'jolly', sp: { hp: 0, atk: 32, def: 0, spa: 0, spd: 2, spe: 32 }, moveIds: [] })!;
+    const healthy = calcDamage(combatant(z)!, MOVES.closecombat, chomp)!;
+    const poisoned = calcDamage(combatant(z, { status: 'tox' })!, MOVES.closecombat, chomp)!;
+    expect(poisoned.max / healthy.max).toBeGreaterThan(1.9);
+  });
+  it('환경 예상 세트를 샘플로 바꾼다', () => {
+    const s = newSample({ speciesId: 'garchomp', natureId: 'adamant', itemId: 'choicescarf', sp: { hp: 0, atk: 32, def: 2, spa: 0, spd: 0, spe: 32 }, moveIds: ['earthquake', 'outrage'] });
+    const t = threatInfo('garchomp', 1, sampleFor([s], 'garchomp')?.member)!;
+    expect(t.sample).toBe(true);
+    expect(t.setMoves).toEqual(['earthquake', 'outrage']);
+    expect(sampleFor([{ ...s, asThreat: false }], 'garchomp')).toBeUndefined();
+  });
+});

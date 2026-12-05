@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { load, save } from '../lib/storage';
 import {
   ABILITIES, ITEMS, MOVES, NATURES, SPECIES, STAT_KO, TYPE_KO, findAbility, learnset, megaFormFor, toID,
 } from '../lib/dex';
@@ -117,7 +118,13 @@ function NoteBox({ core, onChange }: { core: CoreInput; onChange: (c: CoreInput)
 }
 
 export function BuilderView({ threats, usageRanking, onUseTeam }: Props) {
-  const [cores, setCores] = useState<(CoreInput | undefined)[]>([undefined, undefined]);
+  // 고른 포켓몬·쓰고 싶은 이유·세부 설정은 저장해 두었다가 다시 열 때 그대로 보여 줌
+  const [cores, setCores] = useState<(CoreInput | undefined)[]>(() => {
+    const saved = load<(CoreInput | null)[]>('md-build', []);
+    const valid = saved.map((c) => (c && SPECIES[c.speciesId] ? c : undefined));
+    return [valid[0], valid[1]];
+  });
+  useEffect(() => { save('md-build', cores.map((c) => c ?? null)); }, [cores]);
   const [results, setResults] = useState<BuildResult[]>([]);
   const [sel, setSel] = useState(0);
   const [busy, setBusy] = useState(false);

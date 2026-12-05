@@ -5,15 +5,22 @@ import { exportTeam, importTeam, type TeamMember } from '../lib/team';
 import { MemberEditor } from './MemberEditor';
 import { MemberDetail } from './MemberDetail';
 import { SPECIES } from '../lib/dex';
+import { SampleChips, SampleManager, type SampleProps } from './SampleManager';
+import { cloneMember } from '../lib/samples';
 import { CoverageGrid, DefenseTable, FeedbackList, IssueList, MatchupTable, SpeedList } from './Panels';
 
-interface Props {
+interface Props extends SampleProps {
   team: (TeamMember | undefined)[];
   setTeam: (t: (TeamMember | undefined)[]) => void;
   threats: ThreatInfo[];
 }
 
-export function AnalysisView({ team, setTeam, threats }: Props) {
+export function AnalysisView({ team, setTeam, threats, samples, onSave, onChange }: Props) {
+  const putSample = (m: TeamMember) => {
+    const i = team.findIndex((x) => !x);
+    if (i < 0) return;
+    setTeam(team.map((x, k) => (k === i ? cloneMember(m) : x)));
+  };
   const [paste, setPaste] = useState('');
   const [warnings, setWarnings] = useState<string[]>([]);
   const [copied, setCopied] = useState('');
@@ -48,11 +55,17 @@ export function AnalysisView({ team, setTeam, threats }: Props) {
           </div>
         </div>
         {copied && <p className="ok small">{copied}</p>}
+        {samples.length > 0 && (
+          <div className="presets">
+            <SampleChips samples={samples} onPick={putSample} label={team.some((x) => !x) ? '빈 칸에 샘플 넣기' : '빈 칸이 없습니다'} />
+          </div>
+        )}
         <div className="editors">
           {team.map((m, i) => (
-            <MemberEditor key={i} index={i} member={m} onChange={(nm) => setTeam(team.map((x, k) => (k === i ? nm : x)))} />
+            <MemberEditor key={i} index={i} member={m} onSaveSample={onSave} onChange={(nm) => setTeam(team.map((x, k) => (k === i ? nm : x)))} />
           ))}
         </div>
+        <SampleManager samples={samples} onSave={onSave} onChange={onChange} onUse={putSample} useLabel="빈 칸에 넣기" />
         <details className="import">
           <summary>팀 텍스트 붙여넣기 (Showdown 형식 · 한국어 이름도 가능)</summary>
           <textarea value={paste} onChange={(e) => setPaste(e.target.value)} spellCheck={false}

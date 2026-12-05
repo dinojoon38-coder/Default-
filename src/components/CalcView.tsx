@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { MOVES, SPECIES, STAT_KO, TYPE_KO } from '../lib/dex';
 import type { ThreatInfo } from '../lib/analysis';
 import {
@@ -7,21 +7,34 @@ import {
 } from '../lib/damage';
 import type { TeamMember } from '../lib/team';
 import { MemberEditor } from './MemberEditor';
+import { SampleChips, SampleManager, type SampleProps } from './SampleManager';
+import { cloneMember, defaultStatus, type Sample } from '../lib/samples';
+import { load, save } from '../lib/storage';
 import { fmt, pctRange } from '../lib/format';
 
-interface Props {
+interface Props extends SampleProps {
   team: TeamMember[];
   threats: ThreatInfo[];
 }
 
+interface Saved {
+  a?: TeamMember;
+  b?: TeamMember;
+  sa: CombatState;
+  sb: CombatState;
+  field: Field;
+}
+
 const BOOST_STATS: BoostStat[] = ['atk', 'def', 'spa', 'spd', 'spe'];
 const STAGES = [6, 5, 4, 3, 2, 1, 0, -1, -2, -3, -4, -5, -6];
-const clone = (m: TeamMember): TeamMember => ({ ...m, sp: { ...m.sp }, moveIds: [...m.moveIds] });
+const clone = cloneMember;
 
 /** 포켓몬 1마리: 세트 + 전투 중 상태 */
 function Side({
-  label, member, state, team, threats, onMember, onState,
+  label, member, state, team, threats, samples, onSave, onMember, onState,
 }: {
+  samples: Sample[];
+  onSave: (m: TeamMember) => void;
   label: string;
   member?: TeamMember;
   state: CombatState;
@@ -36,6 +49,7 @@ function Side({
     <div className="calc-side">
       <h3>{label}</h3>
       <div className="presets">
+        <SampleChips samples={samples} onPick={(m) => onMember(clone(m))} />
         {team.length > 0 && <span className="muted small">내 파티</span>}
         {team.map((m, i) => (
           <button key={`t${i}`} className="chip" onClick={() => onMember(clone(m))}>{SPECIES[m.speciesId]?.ko}</button>
@@ -45,7 +59,7 @@ function Side({
           <button key={t.id} className="chip" onClick={() => onMember(clone(t.member!))}>{t.species.ko}</button>
         ))}
       </div>
-      <MemberEditor index={label === '포켓몬 A' ? 0 : 1} member={member} onChange={onMember} />
+      <MemberEditor index={label === '포켓몬 A' ? 0 : 1} member={member} onChange={onMember} onSaveSample={onSave} />
       {c && (
         <div className="calc-state">
           <span className="muted small">랭크 변화 (아래 숫자는 랭크 반영 실수치)</span>
@@ -124,15 +138,33 @@ function DamageLine({ d }: { d: DamageResult }) {
   );
 }
 
-export function CalcView({ team, threats }: Props) {
-  const [a, setA] = useState<TeamMember | undefined>(() => clone(team[0] ?? threats[0]?.member ?? { speciesId: 'garchomp', natureId: 'jolly', sp: { hp: 2, atk: 32, def: 0, spa: 0, spd: 0, spe: 32 }, moveIds: ['earthquake'] }));
-  const [b, setB] = useState<TeamMember | undefined>(() => {
-    const t = threats.find((x) => x.member && x.member.speciesId !== (team[0] ?? threats[0]?.member)?.speciesId);
-    return t?.member ? clone(t.member) : undefined;
+export function CalcView({ team, threats, samples, onSave, onChange }: Props) {
+  const [init] = useState<Saved>(() => {
+    const saved = load<Saved | null>('md-calc', null);
+    if (saved && (saved.a || saved.b)) return { sa: {}, sb: {}, field: {}, ...saved };
+    const a = clone(team[0] ?? threats[0]?.member ?? { speciesId: 'garchomp', natureId: 'jolly', sp: { hp: 2, atk: 32, def: 0, spa: 0, spd: 0, spe: 32 }, moveIds: ['earthquake'] });
+    const t = threats.find((x) => x.member && x.member.speciesId !== a.speciesId);
+    const b = t?.member ? clone(t.member) : undefined;
+    return { a, b, sa: { status: defaultStatus(a) }, sb: { status: defaultStatus(b) }, field: {} };
   });
-  const [sa, setSa] = useState<CombatState>({});
-  const [sb, setSb] = useState<CombatState>({});
-  const [field, setField] = useState<Field>({});
+  const [a, setA] = useState<TeamMember | undefined>(init.a);
+  const [b, setB] = useState<TeamMember | undefined>(init.b);
+  const [sa, setSa] = useState<CombatState>(init.sa);
+  const [sb, setSb] = useState<CombatState>(init.sb);
+  const [field, setField] = useState<Field>(init.field);
+
+  // 입력한 내용은 바로 저장 (다음에 열어도 그대로)
+  useEffect(() => { save('md-calc', { a, b, sa, sb, field }); }, [a, b, sa, sb, field]);
+
+  /** 포켓몬을 바꾸면 상태는 초기화하되, 벽은 유지하고 독구슬·화염구슬이면 상태 이상을 미리 넣음 */
+  const resetState = (m: TeamMember | undefined, prev: CombatState, prevMember?: TeamMember): CombatState => {
+    const sameSpecies = m && prevMember && m.speciesId === prevMember.speciesId;
+    const base = sameSpecies ? prev : { reflect: prev.reflect, lightScreen: prev.lightScreen, auroraVeil: prev.auroraVeil };
+    const status = defaultStatus(m);
+    if (!sameSpecies) return { ...base, status };
+    if (m?.itemId !== prevMember?.itemId && status) return { ...base, status };
+    return base;
+  };
 
   const ca = a ? combatant(a, sa) : undefined;
   const cb = b ? combatant(b, sb) : undefined;
@@ -164,8 +196,8 @@ export function CalcView({ team, threats }: Props) {
       </section>
 
       <section className="calc-grid">
-        <Side label="포켓몬 A" member={a} state={sa} team={team} threats={threats} onMember={(m) => { setA(m); setSa({}); }} onState={setSa} />
-        <Side label="포켓몬 B" member={b} state={sb} team={team} threats={threats} onMember={(m) => { setB(m); setSb({}); }} onState={setSb} />
+        <Side label="포켓몬 A" member={a} state={sa} team={team} threats={threats} samples={samples} onSave={onSave} onMember={(m) => { setSa(resetState(m, sa, a)); setA(m); }} onState={setSa} />
+        <Side label="포켓몬 B" member={b} state={sb} team={team} threats={threats} samples={samples} onSave={onSave} onMember={(m) => { setSb(resetState(m, sb, b)); setB(m); }} onState={setSb} />
       </section>
 
       {ca && cb && (
@@ -174,6 +206,9 @@ export function CalcView({ team, threats }: Props) {
           <Results att={cb} def={ca} field={field} />
         </section>
       )}
+      <section>
+        <SampleManager samples={samples} onSave={onSave} onChange={onChange} />
+      </section>
       <section>
         <p className="muted small">
           결정력 = 공격(특공) 실수치 × 위력 × 자속 × 특성·도구·날씨 보정 · 내구력 = HP × 방어(특방) ÷ {BULK_DIVISOR}.

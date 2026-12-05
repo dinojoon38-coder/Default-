@@ -9,6 +9,7 @@ import { emptySp, type TeamMember } from './team';
 export type Role = 'Fast Attacker' | 'Setup Sweeper' | 'Wallbreaker' | 'Bulky Attacker' | 'Bulky Setup' | 'Bulky Support' | 'Fast Support';
 
 export const ROLE_KO: Record<string, string> = {
+  'Sample': '내 샘플',
   'Fast Attacker': '고속 어태커',
   'Setup Sweeper': '랭크업 에이스',
   'Wallbreaker': '막이 파괴',

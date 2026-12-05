@@ -4,6 +4,8 @@ import { REGULATION } from './lib/regulation';
 import { SPECIES } from './lib/dex';
 import type { TeamMember } from './lib/team';
 import { USAGE_MD } from './data/usage';
+import { load, save } from './lib/storage';
+import { newSample, sampleFor, type Sample } from './lib/samples';
 import { BuilderView } from './components/BuilderView';
 import { AnalysisView } from './components/AnalysisView';
 import { MetaView } from './components/MetaView';
@@ -17,21 +19,6 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'meta', label: '환경 분석' },
 ];
 
-function load<T>(key: string, fallback: T): T {
-  try {
-    const v = localStorage.getItem(key);
-    return v ? (JSON.parse(v) as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-function save(key: string, value: unknown) {
-  try {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, JSON.stringify(value));
-  } catch { /* 저장소를 못 쓰는 환경 */ }
-}
-
 function tabFromHash(): Tab {
   const h = location.hash.slice(1);
   return TABS.some((t) => t.id === h) ? (h as Tab) : 'build';
@@ -44,6 +31,13 @@ export default function App() {
     const valid = t.map((m) => (m && SPECIES[m.speciesId] ? m : undefined));
     return [...valid, ...Array(6).fill(undefined)].slice(0, 6);
   });
+  const [samples, setSamplesState] = useState<Sample[]>(() => load<Sample[]>('md-samples', []).filter((x) => SPECIES[x.member?.speciesId]));
+  const setSamples = (next: Sample[]) => { setSamplesState(next); save('md-samples', next); };
+  const sampleActions = {
+    samples,
+    onSave: (m: TeamMember) => setSamples([newSample(m), ...samples]),
+    onChange: (next: Sample[]) => setSamples(next),
+  };
   const [customRanking, setCustomRanking] = useState<string[] | null>(() => load<string[] | null>('md-usage', null));
 
   useEffect(() => {
@@ -65,8 +59,8 @@ export default function App() {
 
   const ranking = useMemo(() => (customRanking ?? USAGE_MD.ranking).filter((id) => SPECIES[id]), [customRanking]);
   const threats = useMemo(
-    () => ranking.map((id, i) => threatInfo(id, i + 1)).filter((x): x is ThreatInfo => !!x),
-    [ranking],
+    () => ranking.map((id, i) => threatInfo(id, i + 1, sampleFor(samples, id)?.member)).filter((x): x is ThreatInfo => !!x),
+    [ranking, samples],
   );
   const members = team.filter((m): m is TeamMember => !!m);
 
@@ -94,8 +88,8 @@ export default function App() {
             onUseTeam={(t) => { setTeam([...t, ...Array(6).fill(undefined)].slice(0, 6)); go('analyze'); }}
           />
         )}
-        {tab === 'analyze' && <AnalysisView team={team} setTeam={setTeam} threats={threats} />}
-        {tab === 'calc' && <CalcView team={members} threats={threats} />}
+        {tab === 'analyze' && <AnalysisView team={team} setTeam={setTeam} threats={threats} {...sampleActions} />}
+        {tab === 'calc' && <CalcView team={members} threats={threats} {...sampleActions} />}
         {tab === 'meta' && (
           <MetaView
             threats={threats}
