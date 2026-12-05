@@ -77,17 +77,22 @@ export interface GeneratedSet {
   itemPrefs: string[];
 }
 
-function chooseMoves(form: Species, base: Species, role: string, pool: string[]): string[] {
+function chooseMoves(form: Species, base: Species, role: string, pool: string[], locked: string[] = []): string[] {
   const side = attackSide(form);
   const moves = pool.map((id) => MOVES[id]).filter((m): m is Move => !!m);
   const isSetupRole = role.includes('Setup');
   const isSupport = role.includes('Support');
-  const chosen: Move[] = [];
+  const chosen: Move[] = locked.map((id) => MOVES[id]).filter((m): m is Move => !!m).slice(0, 4);
   const coveredTypes = new Set<TypeName>();
   const hitsSE = new Set<TypeName>();
+  for (const m of chosen) {
+    if (m.category === 'Status') continue;
+    coveredTypes.add(m.type);
+    TYPES.forEach((t) => { if (typeEffectiveness(m.type, [t]) > 1) hitsSE.add(t); });
+  }
 
   const score = (m: Move): number => {
-    if (chosen.includes(m)) return -1;
+    if (chosen.some((c) => c.id === m.id)) return -1;
     if (m.category === 'Status') {
       let v = STATUS_VALUE[m.id] ?? 0;
       if (IN('setup', m.id)) {
@@ -155,28 +160,59 @@ const NATURE_BY: Record<string, string> = {
   'def': 'impish', 'spd': 'careful', 'def-special': 'bold', 'spd-special': 'calm',
 };
 
+export interface SetOptions {
+  /** true면 첫 번째 메가스톤 사용 */
+  mega?: boolean;
+  /** 사용할 메가스톤 */
+  megaStoneId?: string;
+  /** 고정할 도구 (메가스톤이면 메가진화) */
+  itemId?: string;
+  abilityId?: string;
+  natureId?: string;
+  /** 고정할 기술 (나머지는 자동) */
+  moveIds?: string[];
+}
+
 const cache = new Map<string, GeneratedSet | undefined>();
 
 /** 표준 세트 생성 (결과는 복사본이라 수정해도 됨) */
-export function generateSet(speciesId: string, opts: { mega?: boolean } = {}): GeneratedSet | undefined {
-  const key = `${speciesId}:${opts.mega ? 1 : 0}`;
+export function generateSet(speciesId: string, opts: SetOptions = {}): GeneratedSet | undefined {
+  const key = JSON.stringify([speciesId, opts.mega ?? false, opts.megaStoneId ?? '', opts.itemId ?? '', opts.abilityId ?? '', opts.natureId ?? '', opts.moveIds ?? []]);
   if (!cache.has(key)) cache.set(key, makeSet(speciesId, opts));
   const s = cache.get(key);
   return s && { ...s, itemPrefs: [...s.itemPrefs], member: { ...s.member, sp: { ...s.member.sp }, moveIds: [...s.member.moveIds] } };
 }
 
-function makeSet(speciesId: string, opts: { mega?: boolean }): GeneratedSet | undefined {
+/** 이 포켓몬의 세트 변형: 메가 없음 + 메가스톤마다 하나씩 */
+export function setVariants(speciesId: string, opts: SetOptions = {}): GeneratedSet[] {
+  const base = SPECIES[speciesId];
+  if (!base) return [];
+  if (opts.itemId) return [generateSet(speciesId, opts)].filter((x): x is GeneratedSet => !!x);
+  return [generateSet(speciesId, opts), ...megaStonesFor(base).map((st) => generateSet(speciesId, { ...opts, megaStoneId: st.id }))]
+    .filter((x): x is GeneratedSet => !!x);
+}
+
+function makeSet(speciesId: string, opts: SetOptions): GeneratedSet | undefined {
   const base = SPECIES[speciesId];
   if (!base || base.mega) return undefined;
-  const stones = opts.mega ? megaStonesFor(base) : [];
-  const megaStone = stones[0];
+  const fixedItem = opts.itemId && ITEMS[opts.itemId] ? opts.itemId : undefined;
+  let megaStone = undefined as (typeof ITEMS)[string] | undefined;
+  if (fixedItem) megaStone = megaFormFor(base, fixedItem) ? ITEMS[fixedItem] : undefined;
+  else if (opts.megaStoneId) megaStone = megaFormFor(base, opts.megaStoneId) ? ITEMS[opts.megaStoneId] : undefined;
+  else if (opts.mega) megaStone = megaStonesFor(base)[0];
   const form = (megaStone && megaFormFor(base, megaStone.id)) || base;
 
   const randomSets = RANDOM_SETS[form.id] ?? RANDOM_SETS[speciesId] ?? [];
   const rset = randomSets[0];
-  const role = rset?.role ?? inferRole(form);
-  const pool = rset && rset.movepool.length >= 4 ? rset.movepool : learnset(speciesId);
-  const moveIds = chooseMoves(form, base, role, pool);
+  const locked = (opts.moveIds ?? []).filter((id) => MOVES[id]);
+  let role: string = rset?.role ?? inferRole(form);
+  let pool = rset && rset.movepool.length >= 4 ? rset.movepool : learnset(speciesId);
+  // 랭크업 기술을 직접 넣었으면 랭크업 에이스로 구성
+  if (locked.some((id) => IN('setup', id)) && !role.includes('Setup')) {
+    role = form.baseStats.spe >= 80 ? 'Setup Sweeper' : 'Bulky Setup';
+    pool = randomSets.find((r) => r.role.includes('Setup'))?.movepool ?? learnset(speciesId);
+  }
+  const moveIds = chooseMoves(form, base, role, [...new Set([...pool, ...locked])], locked);
 
   const side = attackSide(form);
   const atkStat: StatID = side === 'Physical' ? 'atk' : 'spa';
@@ -196,11 +232,13 @@ function makeSet(speciesId: string, opts: { mega?: boolean }): GeneratedSet | un
     natureId = NATURE_BY[`${side}-power`];
   }
 
+  if (opts.natureId) natureId = opts.natureId;
   const abilityName = RANDOM_SETS[speciesId]?.[0]?.abilities[0] ?? base.abilities[0];
-  const abilityId = findAbility(abilityName)?.id ?? toID(abilityName);
+  const abilityId = opts.abilityId ?? findAbility(abilityName)?.id ?? toID(abilityName);
 
   const statusMoves = moveIds.filter((id) => MOVES[id]?.category === 'Status').length;
   const prefs: string[] = [];
+  if (fixedItem) prefs.push(fixedItem);
   if (megaStone) prefs.push(megaStone.id);
   if (role.includes('Setup')) prefs.push('lifeorb', 'lumberry', 'sitrusberry', 'weaknesspolicy', 'leftovers');
   else if (role === 'Fast Attacker') prefs.push(statusMoves === 0 ? 'choicescarf' : 'lifeorb', 'focussash', 'lifeorb', side === 'Physical' ? 'choiceband' : 'choicespecs', 'expertbelt');
@@ -217,10 +255,10 @@ function makeSet(speciesId: string, opts: { mega?: boolean }): GeneratedSet | un
       natureId,
       sp,
       moveIds,
-      itemId: undefined,
+      itemId: fixedItem ?? megaStone?.id,
     },
     role,
-    itemPrefs: [...new Set(prefs)].filter((id) => ITEMS[id] && !(statusMoves > 0 && id.startsWith('choice'))),
+    itemPrefs: [...new Set(prefs)].filter((id) => ITEMS[id] && (id === fixedItem || !(statusMoves > 0 && id.startsWith('choice')))),
   };
 }
 

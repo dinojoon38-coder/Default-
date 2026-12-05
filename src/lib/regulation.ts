@@ -84,8 +84,8 @@ export function validateTeam(team: TeamMember[]): Issue[] {
 
   if (megaHolders > 1) {
     issues.push({
-      severity: 'warning',
-      message: `메가스톤을 ${megaHolders}마리가 지니고 있습니다. 메가진화는 배틀당 1번이라 선출에 따라 일부는 메가진화를 못 합니다.`,
+      severity: megaHolders > 2 ? 'warning' : 'info',
+      message: `메가스톤을 지닌 포켓몬이 ${megaHolders}마리입니다. 메가진화는 배틀당 1번이라 선출한 3마리 중 1마리만 메가진화합니다.`,
     });
   }
   return issues;

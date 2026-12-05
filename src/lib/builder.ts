@@ -2,7 +2,7 @@
 // 상성 보완 · 공격 범위 · 환경 상위권 대응 · 역할 분담 · 사용률을 점수화해 빔 서치로 고릅니다.
 import { MOVES, SELECTABLE_SPECIES, SPECIES, TYPES, TYPE_KO, josa, typeEffectiveness, type Species, type TypeName } from './dex';
 import { battleForm, calcStats } from './team';
-import { MOVE_GROUPS, assignItems, attackPower, generateSet, type GeneratedSet } from './sets';
+import { MOVE_GROUPS, assignItems, attackPower, setVariants, type GeneratedSet } from './sets';
 import { defensiveMult, threatScore, type ThreatInfo } from './analysis';
 
 interface Profile {
@@ -50,7 +50,7 @@ function makeProfile(set: GeneratedSet, threats: ThreatInfo[], usageRank: Map<st
     + Math.max(-1.5, Math.min(1.5, (bst - 500) / 80));
 
   return {
-    key: `${base.id}${isMega ? ':mega' : ''}`,
+    key: `${base.id}:${form.id}`,
     set, base, form, isMega,
     def: TYPES.map((t) => defensiveMult(form, abilityId, t)),
     bestOff: TYPES.map((t) => Math.max(0, ...attacks.map((m) => typeEffectiveness(m.type, [t])))),
@@ -127,25 +127,40 @@ function evaluate(team: Profile[], ctx: Ctx): Breakdown {
   if (team.length >= 5 && bulky === 0) s -= 2;
 
   s += team.reduce((a, p) => a + p.strength, 0);
-  if (team.filter((p) => p.isMega).length > 1) s -= 100;
+  // 메가진화는 배틀당 1번이지만 3마리 선출이라 메가 후보 2마리가 무난
+  const megas = team.filter((p) => p.isMega).length;
+  if (megas > MAX_MEGA) s -= 100;
+  else if (team.length >= 5) s += megas === 2 ? 4 : megas === 1 ? 1.5 : 0;
   return { total: s, weakTypes, unanswered, seTypes, threatOk, tags };
 }
 
-export interface CoreChoice { speciesId: string; mega: boolean }
+export const MAX_MEGA = 2;
+
+/** 핵심 포켓몬 입력. 도구·특성·성격·기술은 넣지 않으면 자동 */
+export interface CoreInput {
+  speciesId: string;
+  itemId?: string;
+  abilityId?: string;
+  natureId?: string;
+  moveIds?: string[];
+}
 
 export interface BuildOptions {
-  cores: CoreChoice[];
-  useMega: boolean;
+  cores: CoreInput[];
   threats: ThreatInfo[];
   usageRanking: string[];
   exclude?: string[];
 }
 
+export interface Alternative { speciesId: string; ko: string; megaStoneId?: string }
+
 export interface Pick {
   set: GeneratedSet;
   isCore: boolean;
+  /** 사용자가 고정한 도구 */
+  lockedItem?: string;
   reasons: string[];
-  alternatives: { speciesId: string; ko: string; mega: boolean }[];
+  alternatives: Alternative[];
 }
 
 export interface BuildResult { picks: Pick[]; score: number }
@@ -155,52 +170,66 @@ const TAG_KO: Record<string, string> = {
   priority: '선공기', scarf: '구애스카프', speedControl: '스피드 컨트롤', setup: '랭크업',
 };
 
+const megaCount = (team: Profile[]) => team.filter((p) => p.isMega).length;
+
+function megaStoneOf(p: Profile): string | undefined {
+  return p.isMega ? p.set.member.itemId : undefined;
+}
+
 export function buildTeam(opts: BuildOptions): BuildResult {
   const usageRank = new Map(opts.usageRanking.map((id, i) => [id, i + 1]));
   const threats = opts.threats;
   const typeWeight = TYPES.map((t) => 1 + 0.12 * threats.slice(0, 12).filter((th) => th.attackTypes.includes(t)).length);
   const threatWeight = threats.map((t) => 1.2 / Math.sqrt(t.rank));
   const ctx: Ctx = { threats, typeWeight, threatWeight };
+  const profile = (s: GeneratedSet) => makeProfile(s, threats, usageRank);
 
-  const cores = opts.cores
-    .map((c) => generateSet(c.speciesId, { mega: c.mega }))
-    .filter((x): x is GeneratedSet => !!x);
-  assignItems(cores);
-  const coreProfiles = cores.map((s) => makeProfile(s, threats, usageRank)).filter((x): x is Profile => !!x);
-  const coreBases = new Set(coreProfiles.map((p) => p.base.baseSpecies));
+  // 핵심 포켓몬: 도구를 정하지 않았으면 메가 없음/메가스톤별 변형을 모두 시도
+  const coreVariants = opts.cores.map((c) =>
+    setVariants(c.speciesId, { itemId: c.itemId, abilityId: c.abilityId, natureId: c.natureId, moveIds: c.moveIds })
+      .map(profile).filter((x): x is Profile => !!x));
+  let starts: Profile[][] = [[]];
+  for (const variants of coreVariants) {
+    starts = starts.flatMap((team) => variants.map((v) => [...team, v]));
+  }
+  starts = starts.filter((t) => megaCount(t) <= MAX_MEGA && new Set(t.map((p) => p.set.member.itemId).filter(Boolean)).size === t.filter((p) => p.set.member.itemId).length);
+  if (!starts.length) starts = [coreVariants.map((v) => v[0]).filter(Boolean)];
+  const coreCount = opts.cores.length;
+  const coreBases = new Set(starts[0].map((p) => p.base.baseSpecies));
   const exclude = new Set(opts.exclude ?? []);
 
   const pool: Profile[] = [];
   for (const sp of SELECTABLE_SPECIES) {
     if (coreBases.has(sp.baseSpecies) || exclude.has(sp.id) || sp.tier === 'NFE' || sp.tier === 'LC') continue;
-    const variants = [false];
-    if (opts.useMega && (sp.otherFormes ?? []).some((f) => SPECIES[f]?.mega)) variants.push(true);
-    for (const mega of variants) {
-      const set = generateSet(sp.id, { mega });
-      if (!set || set.member.moveIds.length < 2) continue;
-      // 후보 평가용 임시 도구: 메가스톤이 있으면 메가 폼으로 평가
-      set.member.itemId = mega ? set.itemPrefs[0] : undefined;
-      const p = makeProfile(set, threats, usageRank);
+    for (const set of setVariants(sp.id)) {
+      if (set.member.moveIds.length < 2) continue;
+      const p = profile(set);
       if (p) pool.push(p);
     }
   }
 
   // 빔 서치
-  const BEAM = 6;
-  let beam: Profile[][] = [coreProfiles];
+  const BEAM = 8;
+  let beam: Profile[][] = starts
+    .map((t) => ({ t, score: evaluate(t, ctx).total }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, BEAM)
+    .map((x) => x.t);
   while (beam[0].length < 6) {
-    const next: { team: Profile[]; score: number; sig: string }[] = [];
+    const next: { team: Profile[]; score: number }[] = [];
     const seen = new Set<string>();
     for (const team of beam) {
       const bases = new Set(team.map((p) => p.base.baseSpecies));
-      const hasMega = team.some((p) => p.isMega);
+      const usedStones = new Set(team.map(megaStoneOf).filter(Boolean));
+      const megas = megaCount(team);
       for (const cand of pool) {
-        if (bases.has(cand.base.baseSpecies) || (cand.isMega && hasMega)) continue;
+        if (bases.has(cand.base.baseSpecies)) continue;
+        if (cand.isMega && (megas >= MAX_MEGA || usedStones.has(megaStoneOf(cand)))) continue;
         const t2 = [...team, cand];
         const sig = t2.map((p) => p.key).sort().join('|');
         if (seen.has(sig)) continue;
         seen.add(sig);
-        next.push({ team: t2, score: evaluate(t2, ctx).total, sig });
+        next.push({ team: t2, score: evaluate(t2, ctx).total });
       }
     }
     if (!next.length) break;
@@ -216,9 +245,11 @@ export function buildTeam(opts: BuildOptions): BuildResult {
     const before = evaluate(best.slice(0, i), ctx);
     const after = evaluate(best.slice(0, i + 1), ctx);
     const reasons: string[] = [];
-    if (i < coreProfiles.length) {
+    if (i < coreCount) {
       reasons.push('직접 고른 핵심 포켓몬');
+      if (p.isMega && !opts.cores[i].itemId) reasons.push(`메가진화가 파티 균형에 더 좋아 ${p.form.ko}로 구성`);
     } else {
+      if (p.isMega) reasons.push('메가진화 후보');
       const covered = [...before.unanswered].filter((t) => !after.unanswered.has(t));
       if (covered.length) {
         const victims = best.slice(0, i).filter((q) => covered.some((t) => q.def[TYPES.indexOf(t)] > 1)).map((q) => q.form.ko);
@@ -232,35 +263,35 @@ export function buildTeam(opts: BuildOptions): BuildResult {
       if (newTags.length) reasons.push(`${newTags.map((t) => TAG_KO[t]).join(', ')} 역할`);
       const rank = usageRank.get(p.base.id);
       if (rank) reasons.push(`현재 사용률 ${rank}위`);
-      if (!reasons.length) reasons.push('전체 균형 점수가 가장 높은 선택');
+      if (reasons.length === (p.isMega ? 1 : 0)) reasons.push('전체 균형 점수가 가장 높은 선택');
     }
 
     // 대안: 이 자리를 바꿨을 때 점수가 높은 후보
-    const alternatives: Pick['alternatives'] = [];
-    if (i >= coreProfiles.length) {
+    const alternatives: Alternative[] = [];
+    if (i >= coreCount) {
       const others = best.filter((_, k) => k !== i);
       const bases = new Set(others.map((q) => q.base.baseSpecies));
-      const hasMega = others.some((q) => q.isMega);
+      const usedStones = new Set(others.map(megaStoneOf).filter(Boolean));
+      const megas = megaCount(others);
       const scored = pool
-        .filter((c) => !bases.has(c.base.baseSpecies) && c.base.id !== p.base.id && !(c.isMega && hasMega))
+        .filter((c) => !bases.has(c.base.baseSpecies) && c.base.id !== p.base.id
+          && !(c.isMega && (megas >= MAX_MEGA || usedStones.has(megaStoneOf(c)))))
         .map((c) => ({ c, score: evaluate([...others, c], ctx).total }))
         .sort((a, b) => b.score - a.score);
       const used = new Set<string>();
       for (const { c } of scored) {
         if (used.has(c.base.id)) continue;
         used.add(c.base.id);
-        alternatives.push({ speciesId: c.base.id, ko: c.isMega ? c.form.ko : c.base.ko, mega: c.isMega });
+        alternatives.push({ speciesId: c.base.id, ko: c.form.ko, megaStoneId: megaStoneOf(c) });
         if (alternatives.length >= 3) break;
       }
     }
-    picks.push({ set: p.set, isCore: i < coreProfiles.length, reasons, alternatives });
+    picks.push({ set: p.set, isCore: i < coreCount, lockedItem: i < coreCount ? opts.cores[i].itemId : undefined, reasons, alternatives });
   }
 
-  // 도구 최종 배정 (핵심 포켓몬 우선)
-  const fixed = picks.map((pk) => (pk.isCore ? pk.set.member.itemId : undefined));
-  picks.forEach((pk) => { if (!pk.isCore) pk.set.member.itemId = undefined; });
+  // 도구 최종 배정: 고정 도구와 메가스톤은 그대로, 나머지는 중복 없이
+  const fixed = picks.map((pk) => pk.lockedItem ?? (best[picks.indexOf(pk)].isMega ? pk.set.member.itemId : undefined));
   assignItems(picks.map((pk) => pk.set), fixed);
 
   return { picks, score: Math.round(evaluate(best, ctx).total) };
 }
-

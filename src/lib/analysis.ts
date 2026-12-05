@@ -253,8 +253,10 @@ export function analyzeTeam(team: TeamMember[], threats: ThreatInfo[]): TeamAnal
   if (!has('회복')) feedback.push({ level: 'tip', message: '회복 기술이 없어 장기전에서 버티기 어렵습니다.' });
 
   const megas = members.filter((r) => r.isMega);
-  if (megas.length === 0) feedback.push({ level: 'tip', message: '메가진화 포켓몬이 없습니다. 배틀당 1번 쓸 수 있는 메가진화를 활용해 보세요.' });
-  else if (megas.length === 1) feedback.push({ level: 'good', message: `메가진화 담당: ${megas[0].form.ko}` });
+  if (megas.length === 0) feedback.push({ level: 'tip', message: '메가진화 포켓몬이 없습니다. 1~2마리 넣으면 선출할 때마다 메가진화를 쓸 수 있습니다.' });
+  else if (megas.length === 1) feedback.push({ level: 'tip', message: `메가진화 후보가 ${josa(megas[0].form.ko, '이가')} 유일합니다. 이 포켓몬을 선출하지 않는 판에는 메가진화를 못 하니 2마리 정도가 무난합니다.` });
+  else if (megas.length === 2) feedback.push({ level: 'good', message: `메가진화 후보 2마리(${megas.map((m) => m.form.ko).join(', ')})로 선출 폭이 넓습니다.` });
+  else feedback.push({ level: 'warning', message: `메가스톤을 ${megas.length}마리가 지니고 있습니다. 메가진화는 배틀당 1번이라 도구 칸이 낭비되기 쉽습니다.` });
 
   const good = matchups.filter((m) => m.verdict === 'good').length;
   if (matchups.length) {

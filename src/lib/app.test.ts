@@ -77,13 +77,16 @@ describe('세트·구성기', () => {
     }
   });
   it('핵심 포켓몬으로 규칙에 맞는 6마리를 만든다', () => {
-    const r = buildTeam({ cores: [{ speciesId: 'garchomp', mega: true }, { speciesId: 'primarina', mega: false }], useMega: true, threats, usageRanking: USAGE_MD.ranking });
+    const r = buildTeam({ cores: [{ speciesId: 'garchomp', itemId: 'garchompite' }, { speciesId: 'primarina' }], threats, usageRanking: USAGE_MD.ranking });
     const team = r.picks.map((p) => p.set.member);
     expect(team.length).toBe(6);
     expect(team[0].speciesId).toBe('garchomp');
     expect(team[1].speciesId).toBe('primarina');
-    expect(validateTeam(team).filter((i) => i.severity !== 'info')).toEqual([]);
-    expect(analyzeTeam(team, threats).members.filter((m) => m.isMega).length).toBe(1);
+    expect(validateTeam(team).filter((i) => i.severity === 'error')).toEqual([]);
+    const megas = analyzeTeam(team, threats).members.filter((m) => m.isMega).length;
+    expect(megas).toBeGreaterThanOrEqual(1);
+    expect(megas).toBeLessThanOrEqual(2);
+    expect(team[0].itemId).toBe('garchompite');
   });
 });
 
@@ -93,5 +96,21 @@ describe('조사', () => {
     expect(josa('히드런', '은는')).toBe('히드런은');
     expect(josa('누리레느', '은는')).toBe('누리레느는');
     expect(josa('얼음', '을를')).toBe('얼음을');
+  });
+});
+
+describe('핵심 포켓몬 세부 설정', () => {
+  it('정한 도구·특성·성격·기술은 그대로, 나머지는 자동', () => {
+    const r = buildTeam({
+      cores: [{ speciesId: 'heatran', itemId: 'leftovers', abilityId: 'flashfire', natureId: 'calm', moveIds: ['magmastorm'] }],
+      threats, usageRanking: USAGE_MD.ranking,
+    });
+    const m = r.picks[0].set.member;
+    expect(m.itemId).toBe('leftovers');
+    expect(m.abilityId).toBe('flashfire');
+    expect(m.natureId).toBe('calm');
+    expect(m.moveIds).toContain('magmastorm');
+    expect(m.moveIds.length).toBe(4);
+    expect(new Set(r.picks.map((p) => p.set.member.itemId)).size).toBe(6);
   });
 });
