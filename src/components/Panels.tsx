@@ -1,7 +1,5 @@
-import { TYPE_KO, type TypeName } from '../lib/data';
-import type {
-  CoverageRow, DefensiveRow, Feedback, MemberRoles, ResolvedMember, SpeedEntry, ThreatMatchup,
-} from '../lib/analysis';
+import { TYPE_KO, type TypeName } from '../lib/dex';
+import type { CoverageRow, DefensiveRow, Feedback, Matchup } from '../lib/analysis';
 import type { Issue } from '../lib/regulation';
 
 export function TypeBadge({ type }: { type: TypeName }) {
@@ -16,10 +14,7 @@ export function IssueList({ issues }: { issues: Issue[] }) {
   return (
     <ul className="notes">
       {issues.map((i, k) => (
-        <li key={k} className={`note note-${i.severity}`}>
-          <span className="tag">{ISSUE_LABEL[i.severity]}</span>
-          {i.message}
-        </li>
+        <li key={k} className={`note note-${i.severity}`}><span className="tag">{ISSUE_LABEL[i.severity]}</span>{i.message}</li>
       ))}
     </ul>
   );
@@ -29,36 +24,9 @@ export function FeedbackList({ feedback }: { feedback: Feedback[] }) {
   return (
     <ul className="notes">
       {feedback.map((f, k) => (
-        <li key={k} className={`note note-${f.level}`}>
-          <span className="tag">{FEEDBACK_LABEL[f.level]}</span>
-          {f.message}
-        </li>
+        <li key={k} className={`note note-${f.level}`}><span className="tag">{FEEDBACK_LABEL[f.level]}</span>{f.message}</li>
       ))}
     </ul>
-  );
-}
-
-export function MemberCards({ members, roles }: { members: ResolvedMember[]; roles: MemberRoles[] }) {
-  return (
-    <div className="cards">
-      {members.map((m, i) => (
-        <div key={i} className="card">
-          <div className="card-head">
-            <strong>{m.form.name}</strong>
-            {m.mega && <span className="mega">MEGA</span>}
-          </div>
-          <div className="types">{m.form.types.map((t) => <TypeBadge key={t} type={t} />)}</div>
-          <div className="muted">{m.member.item ?? '도구 없음'}{m.ability && ` · ${m.ability}`}</div>
-          <div className="stats">
-            H{m.stats.hp} A{m.stats.atk} B{m.stats.def} C{m.stats.spa} D{m.stats.spd} S{m.stats.spe}
-          </div>
-          <div className="roles">
-            <span className="role role-style">{roles[i].attackStyle}</span>
-            {roles[i].roles.map((r) => <span key={r} className="role">{r}</span>)}
-          </div>
-        </div>
-      ))}
-    </div>
   );
 }
 
@@ -67,9 +35,8 @@ function multLabel(x: number): string {
   if (x === 0.25) return '¼';
   if (x === 0.5) return '½';
   if (x === 1) return '';
-  return `${x}`;
+  return `×${Number(x.toFixed(2))}`;
 }
-
 function multClass(x: number): string {
   if (x === 0) return 'm-immune';
   if (x < 1) return 'm-resist';
@@ -80,14 +47,14 @@ function multClass(x: number): string {
 
 export function DefenseTable({ rows, names }: { rows: DefensiveRow[]; names: string[] }) {
   return (
-    <div className="table-wrap">
+    <div className="scroll">
       <table className="grid">
         <thead>
           <tr>
             <th>공격 타입</th>
-            {names.map((n) => <th key={n} className="name-col">{n}</th>)}
-            <th>약점</th>
-            <th>반감·무효</th>
+            {names.map((n, i) => <th key={i} className="name-col">{n}</th>)}
+            <th className="num">약점</th>
+            <th className="num">반감·무효</th>
           </tr>
         </thead>
         <tbody>
@@ -97,7 +64,7 @@ export function DefenseTable({ rows, names }: { rows: DefensiveRow[]; names: str
             return (
               <tr key={r.type} className={danger ? 'row-danger' : ''}>
                 <td><TypeBadge type={r.type} /></td>
-                {r.multipliers.map((x, i) => <td key={i} className={`cell ${multClass(x)}`}>{multLabel(x)}</td>)}
+                {r.mults.map((x, i) => <td key={i} className={`cell ${multClass(x)}`}>{multLabel(x)}</td>)}
                 <td className="num">{r.weak}</td>
                 <td className="num">{answers}</td>
               </tr>
@@ -109,29 +76,29 @@ export function DefenseTable({ rows, names }: { rows: DefensiveRow[]; names: str
   );
 }
 
-export function CoverageTable({ rows }: { rows: CoverageRow[] }) {
+export function CoverageGrid({ rows }: { rows: CoverageRow[] }) {
   return (
     <div className="coverage">
       {rows.map((r) => (
         <div key={r.type} className={`cov ${r.best > 1 ? 'cov-good' : r.best === 1 ? 'cov-neutral' : 'cov-bad'}`}>
           <TypeBadge type={r.type} />
           <span className="cov-best">×{r.best}</span>
-          <span className="cov-who">{r.hitters.join(', ') || '-'}</span>
+          <span className="cov-who">{r.hitters.join(', ') || '없음'}</span>
         </div>
       ))}
     </div>
   );
 }
 
-export function SpeedList({ entries }: { entries: SpeedEntry[] }) {
-  const max = Math.max(1, ...entries.map((e) => e.effective));
+export function SpeedList({ entries }: { entries: { name: string; speed: number; scarf: boolean }[] }) {
+  const max = Math.max(1, ...entries.map((e) => e.speed));
   return (
     <div className="speed">
-      {entries.map((e) => (
-        <div key={e.name} className="speed-row">
+      {entries.map((e, i) => (
+        <div key={i} className="speed-row">
           <span className="speed-name">{e.name}</span>
-          <div className="bar"><div style={{ width: `${(e.effective / max) * 100}%` }} /></div>
-          <span className="num">{e.effective}{e.scarf && ` (스카프, 원래 ${e.speed})`}</span>
+          <div className="bar"><div style={{ width: `${(e.speed / max) * 100}%` }} /></div>
+          <span className="num">{e.speed}{e.scarf && ' (스카프)'}</span>
         </div>
       ))}
     </div>
@@ -140,24 +107,22 @@ export function SpeedList({ entries }: { entries: SpeedEntry[] }) {
 
 const VERDICT = { good: '유리', ok: '보통', bad: '불리' } as const;
 
-export function ThreatTable({ rows }: { rows: ThreatMatchup[] }) {
+export function MatchupTable({ rows }: { rows: Matchup[] }) {
   return (
-    <div className="table-wrap">
-      <table className="grid threats">
+    <div className="scroll">
+      <table className="grid stack">
         <thead>
-          <tr>
-            <th>상대</th><th>타입</th><th>안전하게 받기</th><th>약점 찌르기</th><th>최속보다 빠름</th><th>판정</th>
-          </tr>
+          <tr><th>순위</th><th>상대</th><th>받아줄 포켓몬</th><th>약점 찌르기</th><th>최속보다 빠름</th><th>판정</th></tr>
         </thead>
         <tbody>
-          {rows.map((t) => (
-            <tr key={t.threat}>
-              <td><strong>{t.threat}</strong></td>
-              <td>{t.types.map((x) => <TypeBadge key={x} type={x} />)}</td>
-              <td>{t.safeSwitchIns.join(', ') || '-'}</td>
-              <td>{t.checks.join(', ') || '-'}</td>
-              <td>{t.outspeeders.join(', ') || '-'}</td>
-              <td><span className={`verdict v-${t.verdict}`}>{VERDICT[t.verdict]}</span></td>
+          {rows.map((m) => (
+            <tr key={m.threat.id}>
+              <td className="num">{m.threat.rank}</td>
+              <td><strong>{m.threat.species.ko}</strong> {m.threat.species.types.map((t) => <TypeBadge key={t} type={t} />)}</td>
+              <td>{m.walls.join(', ') || '-'}</td>
+              <td>{m.checks.join(', ') || '-'}</td>
+              <td>{m.faster.join(', ') || '-'}</td>
+              <td><span className={`verdict v-${m.verdict}`}>{VERDICT[m.verdict]}</span></td>
             </tr>
           ))}
         </tbody>

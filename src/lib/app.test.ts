@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import { SPECIES, findItem, findMove, findSpecies, typeEffectiveness } from './dex';
+import { calcStat, exportTeam, importTeam } from './team';
+import { validateTeam } from './regulation';
+import { analyzeTeam, threatInfo, type ThreatInfo } from './analysis';
+import { buildTeam } from './builder';
+import { generateSet } from './sets';
+import { USAGE_MD } from '../data/usage';
+
+const threats = USAGE_MD.ranking.map((id, i) => threatInfo(id, i + 1)).filter((x): x is ThreatInfo => !!x);
+
+describe('데이터', () => {
+  it('한국어·영어 이름으로 찾는다', () => {
+    expect(findSpecies('한카리아스')?.id).toBe('garchomp');
+    expect(findSpecies('Garchomp')?.ko).toBe('한카리아스');
+    expect(findMove('지진')?.id).toBe('earthquake');
+    expect(findItem('구애스카프')?.id).toBe('choicescarf');
+  });
+  it('M-D 신규 포켓몬과 메가가 있고, 금지급은 없다', () => {
+    for (const id of ['latias', 'latiasmega', 'heatranmega', 'dondozo', 'tatsugiricurlymega', 'greninjabond']) expect(SPECIES[id], id).toBeDefined();
+    for (const id of ['mewtwo', 'miraidon', 'mew']) expect(SPECIES[id], id).toBeUndefined();
+  });
+  it('사용률 목록의 포켓몬이 모두 데이터에 있다', () => {
+    expect(threats.length).toBe(USAGE_MD.ranking.length);
+  });
+  it('타입 상성', () => {
+    expect(typeEffectiveness('Ice', ['Dragon', 'Ground'])).toBe(4);
+    expect(typeEffectiveness('Ground', ['Flying'])).toBe(0);
+  });
+});
+
+describe('실수치', () => {
+  it('Champions 레벨 50 공식', () => {
+    // 한카리아스 스피드 102, SP 32, 명랑: (102+32+20)*1.1 = 169
+    expect(calcStat('spe', 102, 32, 1.1)).toBe(169);
+    expect(calcStat('hp', 108, 32)).toBe(215);
+  });
+});
+
+describe('팀 텍스트', () => {
+  const text = `Garchomp @ Choice Scarf
+Ability: Rough Skin
+EVs: 32 Atk / 32 Spe / 2 HP
+Jolly Nature
+- Earthquake
+- Outrage`;
+  it('Showdown 형식을 읽고 다시 쓴다', () => {
+    const { team, warnings } = importTeam(text);
+    expect(warnings).toEqual([]);
+    expect(team[0].sp.spe).toBe(32);
+    expect(importTeam(exportTeam(team)).team).toEqual(team);
+    expect(importTeam(exportTeam(team, 'ko')).team).toEqual(team);
+  });
+  it('노력치(EV)는 스탯 포인트로 환산한다', () => {
+    const { team, warnings } = importTeam(text.replace('32 Atk / 32 Spe / 2 HP', '252 Atk / 252 Spe / 4 HP'));
+    expect(team[0].sp.atk).toBe(32);
+    expect(warnings.length).toBe(1);
+  });
+});
+
+describe('레귤레이션', () => {
+  it('배우지 못하는 기술, 같은 도구, SP 초과를 잡는다', () => {
+    const { team } = importTeam(`Garchomp @ Leftovers\nEVs: 32 Atk / 32 Spe / 32 HP\n- Moonblast\n\nHeatran @ Leftovers\n- Lava Plume`);
+    const msgs = validateTeam(team).map((i) => i.message).join('\n');
+    expect(msgs).toContain('배우지 못합니다');
+    expect(msgs).toContain('같은 도구');
+    expect(msgs).toContain('66');
+  });
+});
+
+describe('세트·구성기', () => {
+  it('표준 세트는 배울 수 있는 기술 4개', () => {
+    for (const id of ['latias', 'dondozo', 'primarina', 'heatran']) {
+      const s = generateSet(id)!;
+      expect(s.member.moveIds.length).toBe(4);
+      expect(validateTeam([{ ...s.member, itemId: s.itemPrefs[0] }]).filter((i) => i.severity === 'error' && !i.message.includes('6마리'))).toEqual([]);
+    }
+  });
+  it('핵심 포켓몬으로 규칙에 맞는 6마리를 만든다', () => {
+    const r = buildTeam({ cores: [{ speciesId: 'garchomp', mega: true }, { speciesId: 'primarina', mega: false }], useMega: true, threats, usageRanking: USAGE_MD.ranking });
+    const team = r.picks.map((p) => p.set.member);
+    expect(team.length).toBe(6);
+    expect(team[0].speciesId).toBe('garchomp');
+    expect(team[1].speciesId).toBe('primarina');
+    expect(validateTeam(team).filter((i) => i.severity !== 'info')).toEqual([]);
+    expect(analyzeTeam(team, threats).members.filter((m) => m.isMega).length).toBe(1);
+  });
+});
+
+import { josa } from './dex';
+describe('조사', () => {
+  it('받침에 맞춘다', () => {
+    expect(josa('히드런', '은는')).toBe('히드런은');
+    expect(josa('누리레느', '은는')).toBe('누리레느는');
+    expect(josa('얼음', '을를')).toBe('얼음을');
+  });
+});

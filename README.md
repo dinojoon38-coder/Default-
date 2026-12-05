@@ -1,49 +1,63 @@
-# 포켓몬 챔피언스 파티 빌더
+# 챔피언스 파티 빌더 (레귤레이션 M-D 싱글)
 
-포켓몬 챔피언스 **레귤레이션 M-D 싱글배틀** 기준으로 6마리 파티를 검사하고, 피드백하고, 환경 상대 매치업을 분석하는 웹앱입니다.
+포켓몬 챔피언스 **레귤레이션 M-D 싱글배틀**(6마리 등록, 3마리 선출)용 파티 도구입니다. 화면은 모두 한국어입니다.
+
+## 기능
+
+| 탭 | 하는 일 |
+|---|---|
+| 파티 자동 구성 | 쓰고 싶은 포켓몬 1~2마리(메가진화 선택 가능)를 고르면 나머지를 채웁니다. 자리마다 고른 이유와 다른 후보를 보여 주고, 후보를 누르면 바로 바꿉니다. |
+| 분석·피드백 | 6마리 편집기(도구·특성·성격·스탯 포인트·기술), 레귤레이션 검사, 피드백, 방어 상성, 공격 범위, 스피드, 사용률 상위권 매치업 |
+| 환경 분석 | 시즌 9 싱글 사용률 순위, 상위권의 예상 세트, 자주 보이는 공격 타입, 내 파티와의 유불리, 불리한 상대의 대응 후보, 타입 상성표 |
+
+### 자동 구성 방식
+후보마다 표준 세트를 만든 뒤 다음 점수가 가장 높은 조합을 빔 서치로 찾습니다.
+- 약점이 겹치지 않고, 약점마다 받아줄 포켓몬이 있는지 (환경에서 많이 쓰는 공격 타입에 가중치)
+- 18타입 모두에게 등배 이상으로 공격할 수 있는지
+- 사용률 상위권 각각에 대해 받아주기 · 약점 찌르기 · 먼저 약점 찌르기가 가능한지 (순위가 높을수록 가중치)
+- 스텔스록, 교체 기술, 회복, 선공기·스카프, 물리/특수 균형 같은 역할 분담
+- 사용률과 Showdown 티어
+- 메가진화는 팀당 1마리, 같은 포켓몬·같은 도구 금지
+
+## 데이터
+
+| 데이터 | 출처 |
+|---|---|
+| 참가 가능 포켓몬, 기술 습득, 도구, 기술 수치, 추천 기술 후보 | Pokémon Showdown `[Gen 9 Champions] BSS Reg M-D` (`data/mods/champions`, 2026-12-03 소스) |
+| 한국어 이름 | PokeAPI CSV |
+| 사용률 순위 | Yodams(1~15위, 18위), Champions Battle Data(16~17위), 2026-12-04 |
+
+사용률은 앱의 **환경 분석 → 순위 편집**에서 바꿀 수 있고 브라우저에 저장됩니다.
+
+Champions 스탯 규칙: 스탯 포인트(SP)는 능력치당 32, 합계 66. 레벨 50 실수치는 HP = 종족값+SP+75, 그 외 = (종족값+SP+20)×성격.
+
+### 데이터 다시 만들기
+```bash
+git clone --depth 1 https://github.com/smogon/pokemon-showdown /tmp/ps
+# PokeAPI csv (pokemon_species, pokemon_species_names, moves, move_names, items, item_names,
+#   abilities, ability_names, natures, nature_names, pokemon_forms, pokemon_form_names)를 한 폴더에 받기
+node scripts/build-data.mjs /tmp/ps /tmp/pokeapi-csv
+```
+Showdown 소스는 실행하지 않고 TypeScript 구문 트리에서 값만 읽습니다.
 
 ## 실행
-
 ```bash
 npm install
-npm run dev      # 개발 서버 (http://localhost:5173)
+npm run dev      # 개발 서버
 npm test         # 테스트
 npm run build    # 배포용 빌드
 ```
 
-## 기능 (1단계)
-
-- **파티 입력**: Pokémon Showdown 형식 텍스트 붙여넣기
-- **레귤레이션 검사**: 6마리, 같은 포켓몬 금지, 같은 도구 금지, 메가진화 1회 제한, 참가 가능 목록
-- **피드백**: 약점 겹침, 공격 범위 공백, 물리/특수 균형, 해저드·피벗·회복·스피드 컨트롤 유무
-- **방어 상성표**: 18타입 × 6마리 (특성 무효 반영, 메가스톤 소지 시 메가 폼 기준)
-- **공격 범위**: 타입별 최고 배율과 담당 포켓몬
-- **스피드**: 레벨 50 실수치 (구애스카프 반영)
-- **환경 분석**: 상대 포켓몬 목록에 대해 받아줄 포켓몬 / 약점 찌르기 / 스피드 비교
-
 ## 구조
-
 ```
-src/
-  lib/data.ts          포켓몬·기술·타입 데이터 접근 (@smogon/calc 9세대 데이터)
-  lib/parser.ts        Showdown 텍스트 파서·내보내기
-  lib/regulation.ts    레귤레이션 규칙 검사
-  lib/analysis.ts      파티 분석과 피드백 생성
-  data/regulations/    레귤레이션 정의 (JSON)
-  components/Panels.tsx 화면 구성 요소
+scripts/build-data.mjs      데이터 생성
+src/data/generated/         생성된 JSON
+src/data/usage.ts           사용률 순위
+src/lib/dex.ts              데이터 접근, 한/영 이름 검색, 타입 상성, 조사
+src/lib/team.ts             팀 모델, 실수치, 팀 텍스트 가져오기/내보내기
+src/lib/regulation.ts       M-D 규칙 검사
+src/lib/sets.ts             표준 세트 자동 생성
+src/lib/analysis.ts         분석·매치업·피드백
+src/lib/builder.ts          자동 구성
+src/components/             화면
 ```
-
-## 레귤레이션 데이터 주의
-
-`src/data/regulations/M-D.json`은 공식 공지로 확인되지 않았습니다 (`verified: false`).
-자료마다 참가 가능 수와 싱글·더블 구분이 엇갈립니다. `allowedSpecies`가 `null`이면
-참가 가능 목록 검사를 건너뜁니다. 공식 목록을 넣으면 바로 검사에 반영됩니다.
-
-## 다음 단계
-
-1. M-D 참가 가능 포켓몬 공식 목록 입력
-2. 데미지 계산 (`@smogon/calc`) — 환경 상위 포켓몬 상대 확정 몇 타
-3. 사용률 데이터 연동으로 실제 환경 분석
-4. 한국어 포켓몬·기술 이름 지원
-5. 파티 추천 (핵심 포켓몬 → 나머지 자동 제안)
-6. Claude API로 자연어 종합 피드백
