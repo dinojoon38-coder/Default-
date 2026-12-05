@@ -328,3 +328,17 @@ describe('느린 포켓몬 스피드', () => {
     expect(p.trickRoomFrom).toBeGreaterThan(0);
   });
 });
+
+describe('파티 짜기 샘플 핵심', () => {
+  it('샘플을 핵심으로 넣으면 세트를 그대로 쓰고 도구가 겹치지 않는다', () => {
+    const threats = USAGE_MD.ranking.slice(0, 20).map((id, i) => threatInfo(id, i + 1)).filter((x): x is ThreatInfo => !!x);
+    const z = { speciesId: 'zangoose', natureId: 'jolly', abilityId: 'toxicboost', itemId: 'toxicorb', sp: { hp: 2, atk: 32, def: 0, spa: 0, spd: 0, spe: 32 }, moveIds: ['facade', 'closecombat', 'quickattack', 'knockoff'] };
+    const r = buildTeam({ cores: [{ speciesId: 'zangoose', member: z, sampleName: '장고' }], threats, usageRanking: USAGE_MD.ranking });
+    const m = r.picks[0].set.member;
+    expect(m).toEqual(z);
+    expect(m).not.toBe(z);
+    expect(r.picks.filter((p) => p.set.member.itemId === 'toxicorb')).toHaveLength(1);
+    expect(r.picks[0].reasons[0]).toContain('내 샘플');
+    expect(r.picks).toHaveLength(6);
+  });
+});

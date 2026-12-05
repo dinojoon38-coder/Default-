@@ -3,7 +3,8 @@ import { load, save } from '../lib/storage';
 import {
   ABILITIES, ITEMS, MOVES, NATURES, SPECIES, STAT_KO, TYPE_KO, findAbility, learnset, megaFormFor, toID,
 } from '../lib/dex';
-import { MAX_MEGA, buildTeams, type BuildResult, type CoreInput } from '../lib/builder';
+import { MAX_MEGA, buildTeams, coreItem, type BuildResult, type CoreInput } from '../lib/builder';
+import { cloneMember, type Sample } from '../lib/samples';
 import { analyzeTeam } from '../lib/analysis';
 import { parseIntent } from '../lib/intent';
 import { MemberDetail } from './MemberDetail';
@@ -17,6 +18,28 @@ interface Props {
   threats: ThreatInfo[];
   usageRanking: string[];
   onUseTeam: (team: TeamMember[]) => void;
+  samples: Sample[];
+}
+
+/** 핵심 자리에 넣은 샘플 요약 */
+function SampleCore({ core, onClear }: { core: CoreInput; onClear: () => void }) {
+  const m = core.member!;
+  const nature = NATURES[m.natureId];
+  const sp = (Object.keys(m.sp) as (keyof typeof m.sp)[]).filter((k) => m.sp[k] > 0).map((k) => `${STAT_KO[k]} ${m.sp[k]}`).join(' · ');
+  return (
+    <div className="sample-core">
+      <div className="row-between">
+        <strong>내 샘플 「{core.sampleName}」 사용</strong>
+        <button className="chip" onClick={onClear}>샘플 빼고 자동으로</button>
+      </div>
+      <p className="muted small">
+        {[m.itemId && (ITEMS[m.itemId]?.ko ?? m.itemId), m.abilityId && (ABILITIES[m.abilityId]?.ko ?? m.abilityId), nature?.ko].filter(Boolean).join(' · ')}
+        {sp && <><br />SP {sp}</>}
+        <br />{m.moveIds.map((id) => MOVES[id]?.ko ?? id).join(' / ')}
+      </p>
+      <p className="muted small">도구·특성·성격·SP·기술을 샘플 그대로 쓰고, 나머지 자리만 자동으로 채웁니다.</p>
+    </div>
+  );
 }
 
 const ITEM_OPTIONS = Object.values(ITEMS).filter((i) => !i.megaStone).sort((a, b) => a.ko.localeCompare(b.ko, 'ko'));
@@ -117,7 +140,7 @@ function NoteBox({ core, onChange }: { core: CoreInput; onChange: (c: CoreInput)
   );
 }
 
-export function BuilderView({ threats, usageRanking, onUseTeam }: Props) {
+export function BuilderView({ threats, usageRanking, onUseTeam, samples }: Props) {
   // 고른 포켓몬·쓰고 싶은 이유·세부 설정은 저장해 두었다가 다시 열 때 그대로 보여 줌
   const [cores, setCores] = useState<(CoreInput | undefined)[]>(() => {
     const saved = load<(CoreInput | null)[]>('md-build', []);
@@ -131,7 +154,7 @@ export function BuilderView({ threats, usageRanking, onUseTeam }: Props) {
 
   const chosen = cores.filter((c): c is CoreInput => !!c);
   const sameBase = chosen.length === 2 && SPECIES[chosen[0].speciesId]?.baseSpecies === SPECIES[chosen[1].speciesId]?.baseSpecies;
-  const sameItem = chosen.length === 2 && !!chosen[0].itemId && chosen[0].itemId === chosen[1].itemId;
+  const sameItem = chosen.length === 2 && !!coreItem(chosen[0]) && coreItem(chosen[0]) === coreItem(chosen[1]);
   const result = results[sel];
 
   const scores = useMemo(
@@ -179,8 +202,22 @@ export function BuilderView({ threats, usageRanking, onUseTeam }: Props) {
                 value={c?.speciesId}
                 onChange={(id) => setCores(cores.map((x, k) => (k === i ? (id ? { speciesId: id, note: x?.note } : undefined) : x)))}
               />
+              {samples.length > 0 && (
+                <div className="presets">
+                  <span className="muted small">내 샘플로 넣기</span>
+                  {(c ? [...samples].sort((a, b) => Number(SPECIES[b.member.speciesId]?.baseSpecies === SPECIES[c.speciesId]?.baseSpecies) - Number(SPECIES[a.member.speciesId]?.baseSpecies === SPECIES[c.speciesId]?.baseSpecies)) : samples).map((sm) => (
+                    <button
+                      key={sm.id}
+                      className={`chip sample ${c?.member && c.sampleName === sm.name && c.speciesId === sm.member.speciesId ? 'on' : ''}`}
+                      title={SPECIES[sm.member.speciesId]?.ko}
+                      onClick={() => setCores(cores.map((x, k) => (k === i ? { speciesId: sm.member.speciesId, member: cloneMember(sm.member), sampleName: sm.name, note: x?.note } : x)))}
+                    >{sm.name}</button>
+                  ))}
+                </div>
+              )}
+              {c?.member && <SampleCore core={c} onClear={() => setCores(cores.map((x, k) => (k === i ? { speciesId: c.speciesId, note: c.note } : x)))} />}
               {c && <NoteBox core={c} onChange={(nc) => setCores(cores.map((x, k) => (k === i ? nc : x)))} />}
-              {c && <CoreDetails core={c} onChange={(nc) => setCores(cores.map((x, k) => (k === i ? nc : x)))} />}
+              {c && !c.member && <CoreDetails core={c} onChange={(nc) => setCores(cores.map((x, k) => (k === i ? nc : x)))} />}
             </div>
           ))}
         </div>

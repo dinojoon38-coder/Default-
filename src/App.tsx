@@ -87,6 +87,7 @@ export default function App() {
           <BuilderView
             threats={threats}
             usageRanking={ranking}
+            samples={samples}
             onUseTeam={(t) => { setTeam([...t, ...Array(6).fill(undefined)].slice(0, 6)); go('analyze'); }}
           />
         )}

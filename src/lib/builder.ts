@@ -1,8 +1,8 @@
 // 핵심 포켓몬 1~2마리를 받아 나머지 파티를 채우는 자동 구성기.
 // 상성 보완 · 공격 범위 · 환경 상위권 대응 · 역할 분담 · 사용률을 점수화해 빔 서치로 고릅니다.
 import { MOVES, SELECTABLE_SPECIES, SPECIES, TYPES, TYPE_KO, josa, typeEffectiveness, type Species, type TypeName } from './dex';
-import { battleForm, calcStats } from './team';
-import { MOVE_GROUPS, assignItems, attackPower, setVariants, type GeneratedSet } from './sets';
+import { battleForm, calcStats, type TeamMember } from './team';
+import { MOVE_GROUPS, assignItems, attackPower, generateSet, setVariants, type GeneratedSet } from './sets';
 import { defensiveMult, threatInfo, threatScore, type ThreatInfo } from './analysis';
 import { STYLE_KO, mergeIntents, parseIntent, type Intent, type Style } from './intent';
 
@@ -188,7 +188,13 @@ export interface CoreInput {
   moveIds?: string[];
   /** 이 포켓몬을 쓰고 싶은 이유 (자유 서술) */
   note?: string;
+  /** 저장한 샘플: 있으면 도구·특성·성격·SP·기술을 그대로 씀 */
+  member?: TeamMember;
+  sampleName?: string;
 }
+
+/** 핵심 포켓몬의 고정 도구 (직접 지정 또는 샘플의 도구) */
+export const coreItem = (c: CoreInput) => c.member?.itemId ?? c.itemId;
 
 export interface BuildOptions {
   cores: CoreInput[];
@@ -250,6 +256,13 @@ export function buildTeam(opts: BuildOptions): BuildResult {
   // 핵심 포켓몬: 직접 정한 값 > 설명글에서 읽은 값 > 자동. 도구가 없으면 메가 없음/메가스톤별 변형을 모두 시도
   const coreVariants = opts.cores.map((c, i) => {
     const it = intents[i];
+    if (c.member) {
+      // 샘플은 그대로. 역할(점수 계산용)만 같은 구성의 자동 세트에서 빌려 옴
+      const m = c.member;
+      const role = generateSet(m.speciesId, { itemId: m.itemId, abilityId: m.abilityId, natureId: m.natureId, moveIds: m.moveIds })?.role ?? 'Sample';
+      const p = profile({ member: { ...m, sp: { ...m.sp }, moveIds: [...m.moveIds] }, role, itemPrefs: [] });
+      return p ? [p] : [];
+    }
     const moveIds = [...new Set([...(c.moveIds ?? []), ...it.lockMoves])].slice(0, 4);
     const variants = setVariants(c.speciesId, {
       itemId: c.itemId ?? it.lockItem,
@@ -319,8 +332,8 @@ export function buildTeam(opts: BuildOptions): BuildResult {
     const after = evaluate(best.slice(0, i + 1), ctx);
     const reasons: string[] = [];
     if (i < coreCount) {
-      reasons.push('직접 고른 핵심 포켓몬');
-      if (p.isMega && !opts.cores[i].itemId) reasons.push(`메가진화가 파티 균형에 더 좋아 ${p.form.ko}로 구성`);
+      reasons.push(opts.cores[i].member ? `직접 고른 핵심 포켓몬 · 내 샘플 「${opts.cores[i].sampleName ?? '샘플'}」 그대로` : '직접 고른 핵심 포켓몬');
+      if (p.isMega && !coreItem(opts.cores[i])) reasons.push(`메가진화가 파티 균형에 더 좋아 ${p.form.ko}로 구성`);
     } else {
       if (p.isMega) reasons.push('메가진화 후보');
       const covered = [...before.unanswered].filter((t) => !after.unanswered.has(t));
@@ -364,7 +377,7 @@ export function buildTeam(opts: BuildOptions): BuildResult {
         if (alternatives.length >= 3) break;
       }
     }
-    picks.push({ set: p.set, isCore: i < coreCount, lockedItem: i < coreCount ? opts.cores[i].itemId : undefined, reasons, alternatives });
+    picks.push({ set: p.set, isCore: i < coreCount, lockedItem: i < coreCount ? coreItem(opts.cores[i]) : undefined, reasons, alternatives });
   }
 
   // 도구 최종 배정: 고정 도구와 메가스톤은 그대로, 나머지는 중복 없이
