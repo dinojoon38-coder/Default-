@@ -1,6 +1,7 @@
 import { MOVES, SPECIES, TYPE_KO } from '../lib/dex';
 import type { ThreatInfo } from '../lib/analysis';
-import { bestHit, bulk, calcDamage, combatant, firepower, movePower } from '../lib/damage';
+import { BULK_DIVISOR, bestHit, bulk, calcDamage, combatant, firepower, movePower } from '../lib/damage';
+import { fmt, pctRange, rollsTitle } from '../lib/format';
 import type { TeamMember } from '../lib/team';
 
 interface Props {
@@ -11,8 +12,6 @@ interface Props {
   open?: boolean;
 }
 
-const fmt = (n: number) => n.toLocaleString('ko-KR');
-const pct = (a: number, b: number) => `${a}~${b}%`;
 
 /** 접어 두는 내구·결정력 상세 */
 export function MemberDetail({ member, threats, count = 3, open }: Props) {
@@ -31,10 +30,10 @@ export function MemberDetail({ member, threats, count = 3, open }: Props) {
     <details className="detail" open={open}>
       <summary>내구·결정력 보기</summary>
 
-      <h4>내구</h4>
+      <h4>내구력</h4>
       <div className="bulk">
-        <div><span className="muted">물리 내구</span><strong>{fmt(b.physical)}</strong><span className="muted small">HP {me.stats.hp} × 방어 {me.stats.def}</span></div>
-        <div><span className="muted">특수 내구</span><strong>{fmt(b.special)}</strong><span className="muted small">HP {me.stats.hp} × 특방 {me.stats.spd}{member.itemId === 'assaultvest' ? ' × 1.5' : ''}</span></div>
+        <div><span className="muted">물리 내구력</span><strong>{fmt(b.physicalIndex)}</strong><span className="muted small">HP {me.stats.hp} × 방어 {b.def} ÷ {BULK_DIVISOR}</span></div>
+        <div><span className="muted">특수 내구력</span><strong>{fmt(b.specialIndex)}</strong><span className="muted small">HP {me.stats.hp} × 특방 {b.spd} ÷ {BULK_DIVISOR}</span></div>
       </div>
       {foes.length > 0 && (
         <div className="scroll"><table className="grid mini">
@@ -45,8 +44,8 @@ export function MemberDetail({ member, threats, count = 3, open }: Props) {
               return (
                 <tr key={t.id}>
                   <td>{t.rank}위 {t.species.ko}<br /><span className="muted small">{hit ? hit.move.ko : '-'}</span></td>
-                  <td className="num">{hit ? pct(hit.dmg.minPct, hit.dmg.maxPct) : '-'}</td>
-                  <td>{hit?.dmg.ko ?? '-'}</td>
+                  <td className="num" title={hit ? rollsTitle(hit) : undefined}>{hit ? pctRange(hit) : '-'}</td>
+                  <td>{hit?.ko ?? '-'}</td>
                 </tr>
               );
             })}
@@ -71,13 +70,13 @@ export function MemberDetail({ member, threats, count = 3, open }: Props) {
               {attacks.map((m) => (
                 <tr key={m.id}>
                   <td>{m.ko}<br /><span className="muted small">{TYPE_KO[m.type]}·{m.category === 'Physical' ? '물리' : '특수'}</span></td>
-                  <td className="num">{movePower(m) || '-'}</td>
-                  <td className="num">{fmt(firepower(me, m))}</td>
+                  <td className="num">{movePower(m, me) || '-'}</td>
+                  <td className="num">{firepower(me, m) ? fmt(firepower(me, m)) : '-'}</td>
                   {foes.map(({ t, c }) => {
                     const d = calcDamage(me, m, c);
                     return (
-                      <td key={t.id} className={`num ${d && d.maxPct >= 100 ? 'ko' : ''}`}>
-                        {d ? (d.max === 0 ? '무효' : <>{pct(d.minPct, d.maxPct)}<br /><span className="muted small">{d.ko}</span></>) : '-'}
+                      <td key={t.id} className={`num ${d && d.koN === 1 ? 'ko' : ''}`} title={d ? rollsTitle(d) : undefined}>
+                        {d ? (d.max === 0 ? '무효' : <>{pctRange(d)}<br /><span className="muted small">{d.ko}</span></>) : '-'}
                       </td>
                     );
                   })}
@@ -87,7 +86,11 @@ export function MemberDetail({ member, threats, count = 3, open }: Props) {
           </table>
         </div>
       )}
-      <p className="muted small">결정력 = 공격(특공) 실수치 × 위력 × 자속 × 도구·특성 보정. 상대는 사용률 상위권의 예상 세트 기준이며, 날씨·랭크 변화·급소는 빼고 계산했습니다.</p>
+      <p className="muted small">
+        결정력 = 공격(특공) 실수치 × 위력 × 자속 × 특성·도구 보정, 내구력 = HP × 방어(특방) ÷ {BULK_DIVISOR}. 결정력이 내구력과 같으면 대략 50% 확률로 1타입니다.
+        피해량은 게임과 같은 방식(4096 단위 보정, 단계별 오사오입, 16단계 난수)으로 계산했고, 상대는 사용률 상위권의 예상 세트입니다.
+        날씨·랭크·급소 같은 조건은 「데미지 계산」 탭에서 넣을 수 있습니다.
+      </p>
     </details>
   );
 }

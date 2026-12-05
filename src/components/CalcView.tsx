@@ -1,0 +1,186 @@
+import { useState } from 'react';
+import { MOVES, SPECIES, STAT_KO, TYPE_KO } from '../lib/dex';
+import type { ThreatInfo } from '../lib/analysis';
+import {
+  BULK_DIVISOR, STATUS_KO, TERRAIN_KO, WEATHER_KO, boostStat, bulk, calcDamage, combatant, effectiveSpeed, firepower, movePower,
+  type BoostStat, type CombatState, type Combatant, type DamageResult, type Field, type Status, type Terrain, type Weather,
+} from '../lib/damage';
+import type { TeamMember } from '../lib/team';
+import { MemberEditor } from './MemberEditor';
+import { fmt, pctRange } from '../lib/format';
+
+interface Props {
+  team: TeamMember[];
+  threats: ThreatInfo[];
+}
+
+const BOOST_STATS: BoostStat[] = ['atk', 'def', 'spa', 'spd', 'spe'];
+const STAGES = [6, 5, 4, 3, 2, 1, 0, -1, -2, -3, -4, -5, -6];
+const clone = (m: TeamMember): TeamMember => ({ ...m, sp: { ...m.sp }, moveIds: [...m.moveIds] });
+
+/** 포켓몬 1마리: 세트 + 전투 중 상태 */
+function Side({
+  label, member, state, team, threats, onMember, onState,
+}: {
+  label: string;
+  member?: TeamMember;
+  state: CombatState;
+  team: TeamMember[];
+  threats: ThreatInfo[];
+  onMember: (m: TeamMember | undefined) => void;
+  onState: (s: CombatState) => void;
+}) {
+  const c = member ? combatant(member, state) : undefined;
+  const set = (patch: Partial<CombatState>) => onState({ ...state, ...patch });
+  return (
+    <div className="calc-side">
+      <h3>{label}</h3>
+      <div className="presets">
+        {team.length > 0 && <span className="muted small">내 파티</span>}
+        {team.map((m, i) => (
+          <button key={`t${i}`} className="chip" onClick={() => onMember(clone(m))}>{SPECIES[m.speciesId]?.ko}</button>
+        ))}
+        <span className="muted small">사용률 상위</span>
+        {threats.slice(0, 12).filter((t) => t.member).map((t) => (
+          <button key={t.id} className="chip" onClick={() => onMember(clone(t.member!))}>{t.species.ko}</button>
+        ))}
+      </div>
+      <MemberEditor index={label === '포켓몬 A' ? 0 : 1} member={member} onChange={onMember} />
+      {c && (
+        <div className="calc-state">
+          <span className="muted small">랭크 변화 (아래 숫자는 랭크 반영 실수치)</span>
+          <div className="boosts">
+            {BOOST_STATS.map((s) => (
+              <label key={s}>{STAT_KO[s]}
+                <select value={state.boosts?.[s] ?? 0} onChange={(e) => set({ boosts: { ...state.boosts, [s]: Number(e.target.value) } })}>
+                  {STAGES.map((n) => <option key={n} value={n}>{n > 0 ? `+${n}` : n}</option>)}
+                </select>
+                <span className="stat">{s === 'spe' ? effectiveSpeed(c) : boostStat(c.stats[s], state.boosts?.[s])}</span>
+              </label>
+            ))}
+          </div>
+          <div className="fields">
+            <label>상태 이상
+              <select value={state.status ?? ''} onChange={(e) => set({ status: e.target.value as Status })}>
+                {(Object.keys(STATUS_KO) as Status[]).map((s) => <option key={s} value={s}>{STATUS_KO[s]}</option>)}
+              </select>
+            </label>
+            <label>남은 HP (%)
+              <input type="number" min={1} max={100} inputMode="numeric" value={state.hpPct ?? 100}
+                onChange={(e) => set({ hpPct: Math.max(1, Math.min(100, Number(e.target.value) || 100)) })} />
+            </label>
+          </div>
+          <div className="checks">
+            <label><input type="checkbox" checked={!!state.reflect} onChange={(e) => set({ reflect: e.target.checked })} /> 리플렉터</label>
+            <label><input type="checkbox" checked={!!state.lightScreen} onChange={(e) => set({ lightScreen: e.target.checked })} /> 빛의장막</label>
+            <label><input type="checkbox" checked={!!state.auroraVeil} onChange={(e) => set({ auroraVeil: e.target.checked })} /> 오로라베일</label>
+            {c.abilityId === 'flashfire' && (
+              <label><input type="checkbox" checked={!!state.flashFire} onChange={(e) => set({ flashFire: e.target.checked })} /> 타오르는불꽃 발동</label>
+            )}
+          </div>
+          <p className="muted small">HP {c.curHp}/{c.stats.hp} · 물리 내구력 {fmt(bulk(c).physicalIndex)} · 특수 내구력 {fmt(bulk(c).specialIndex)}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Results({ att, def, field }: { att: Combatant; def: Combatant; field: Field }) {
+  const attacks = att.member.moveIds.map((id) => MOVES[id]).filter((m) => m && m.category !== 'Status');
+  const rows = attacks.map((m) => ({ m, d: calcDamage(att, m, def, field) }));
+  return (
+    <div className="calc-results">
+      <h3>{att.form.ko} → {def.form.ko}</h3>
+      {rows.length === 0 && <p className="muted small">공격 기술을 넣어 주세요.</p>}
+      {rows.map(({ m, d }) => (
+        <div key={m.id} className={`calc-row ${d && d.koN === 1 ? 'ko' : ''}`}>
+          <div className="calc-line">
+            <strong>{m.ko}</strong>
+            <span className="muted small">{TYPE_KO[d?.type ?? m.type]}·{m.category === 'Physical' ? '물리' : '특수'} · 위력 {movePower(m, att) || '-'} · 결정력 {fmt(firepower(att, m, field))}</span>
+          </div>
+          {d ? <DamageLine d={d} /> : <p className="muted small">이 기술은 계산하지 않습니다 (일격필살·받은 데미지 반사 등).</p>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function DamageLine({ d }: { d: DamageResult }) {
+  if (d.max === 0) return <p><strong>효과 없음</strong></p>;
+  return (
+    <>
+      <p className="calc-dmg">
+        <strong>{d.min}~{d.max}</strong> ({pctRange(d)}) · <strong>{d.ko}</strong>
+        {d.eff !== 1 && <span className="muted small"> · 상성 ×{d.eff}</span>}
+      </p>
+      {d.notes.length > 0 && <p className="muted small">{d.notes.join(' · ')}</p>}
+      <details className="rolls">
+        <summary>난수 16단계 보기</summary>
+        {d.rolls.map((r, i) => (
+          <p key={i} className="small mono">{d.rolls.length > 1 ? `${i + 1}회째: ` : ''}{r.join(', ')}</p>
+        ))}
+      </details>
+    </>
+  );
+}
+
+export function CalcView({ team, threats }: Props) {
+  const [a, setA] = useState<TeamMember | undefined>(() => clone(team[0] ?? threats[0]?.member ?? { speciesId: 'garchomp', natureId: 'jolly', sp: { hp: 2, atk: 32, def: 0, spa: 0, spd: 0, spe: 32 }, moveIds: ['earthquake'] }));
+  const [b, setB] = useState<TeamMember | undefined>(() => {
+    const t = threats.find((x) => x.member && x.member.speciesId !== (team[0] ?? threats[0]?.member)?.speciesId);
+    return t?.member ? clone(t.member) : undefined;
+  });
+  const [sa, setSa] = useState<CombatState>({});
+  const [sb, setSb] = useState<CombatState>({});
+  const [field, setField] = useState<Field>({});
+
+  const ca = a ? combatant(a, sa) : undefined;
+  const cb = b ? combatant(b, sb) : undefined;
+
+  const swap = () => { setA(b); setB(a); setSa(sb); setSb(sa); };
+
+  return (
+    <div className="view">
+      <section>
+        <h2>데미지 계산</h2>
+        <p className="muted">
+          게임과 같은 방식으로 계산합니다: 위력·공격·방어 보정은 4096 단위로 이어 곱하고, 단계마다 오사오입(0.5는 내림)하며, 난수는 85~100%의 16단계입니다.
+          「난수 n타」 옆의 %는 16단계 난수(연속기는 타수 확률까지)를 모두 따져 n번 안에 쓰러뜨릴 확률입니다.
+        </p>
+        <div className="field-bar">
+          <label>날씨
+            <select value={field.weather ?? ''} onChange={(e) => setField({ ...field, weather: e.target.value as Weather })}>
+              {(Object.keys(WEATHER_KO) as Weather[]).map((w) => <option key={w} value={w}>{WEATHER_KO[w]}</option>)}
+            </select>
+          </label>
+          <label>필드
+            <select value={field.terrain ?? ''} onChange={(e) => setField({ ...field, terrain: e.target.value as Terrain })}>
+              {(Object.keys(TERRAIN_KO) as Terrain[]).map((t) => <option key={t} value={t}>{TERRAIN_KO[t]}</option>)}
+            </select>
+          </label>
+          <label className="check"><input type="checkbox" checked={!!field.crit} onChange={(e) => setField({ ...field, crit: e.target.checked })} /> 급소</label>
+          <button className="chip" onClick={swap}>A ⇄ B 바꾸기</button>
+        </div>
+      </section>
+
+      <section className="calc-grid">
+        <Side label="포켓몬 A" member={a} state={sa} team={team} threats={threats} onMember={(m) => { setA(m); setSa({}); }} onState={setSa} />
+        <Side label="포켓몬 B" member={b} state={sb} team={team} threats={threats} onMember={(m) => { setB(m); setSb({}); }} onState={setSb} />
+      </section>
+
+      {ca && cb && (
+        <section className="calc-grid">
+          <Results att={ca} def={cb} field={field} />
+          <Results att={cb} def={ca} field={field} />
+        </section>
+      )}
+      <section>
+        <p className="muted small">
+          결정력 = 공격(특공) 실수치 × 위력 × 자속 × 특성·도구·날씨 보정 · 내구력 = HP × 방어(특방) ÷ {BULK_DIVISOR}.
+          반영하는 것: 타입 상성, 자속(적응력 2배), 날씨, 필드, 급소(랭크·벽 무시), 랭크, 화상, 벽, 주요 특성(천하장사·테크니션·스킨 계열·멀티스케일·필터 등)과 도구(구애·생명의구슬·달인의띠·반감 열매·돌격조끼 등), 위력이 변하는 기술(로킥·헤비봄버·자이로볼·분출 등), 연속기와 부자유친.
+          반영하지 않는 것: 탈(따라큐), 남은 HP 회복(먹다남은음식·열매), 날씨·상태 이상 데미지, 더블배틀 전용 효과.
+        </p>
+      </section>
+    </div>
+  );
+}

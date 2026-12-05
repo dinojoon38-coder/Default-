@@ -252,6 +252,27 @@ for (const [id, s] of Object.entries(speciesOut)) {
   if (s.otherFormes) s.otherFormes = s.otherFormes.filter((f) => speciesOut[f]);
 }
 
+// 데미지 계산에 필요한 기술 정보
+const MOVE_FLAGS = ['punch', 'bite', 'slicing', 'sound', 'pulse', 'bullet'];
+function damageFields(m) {
+  const out = {};
+  const flags = MOVE_FLAGS.filter((f) => m.flags?.[f]);
+  if (flags.length) out.flags = flags;
+  if (m.multihit !== undefined) out.multihit = m.multihit;
+  if (m.multiaccuracy) out.multiaccuracy = true;
+  if (m.willCrit) out.willCrit = true;
+  if (m.critRatio && m.critRatio > 1) out.critRatio = m.critRatio;
+  if (m.recoil || m.hasCrashDamage) out.recoil = true;
+  if ((m.secondary && Object.keys(m.secondary).length) || m.secondaries) out.secondary = true;
+  if (m.overrideOffensiveStat) out.offStat = m.overrideOffensiveStat;
+  if (m.overrideOffensivePokemon) out.offPokemon = m.overrideOffensivePokemon;
+  if (m.overrideDefensiveStat) out.defStat = m.overrideDefensiveStat;
+  if (m.ignoreDefensive) out.ignoreDefensive = true;
+  if (m.ignoreAbility) out.ignoreAbility = true;
+  if (m.damage !== undefined) out.damage = m.damage;
+  return out;
+}
+
 const movesOut = {};
 for (const id of usedMoves) {
   const m = moves[id];
@@ -265,6 +286,7 @@ for (const id of usedMoves) {
     accuracy: m.accuracy === true ? 0 : m.accuracy,
     priority: m.priority ?? 0,
     ...(m.flags?.contact ? { contact: true } : {}),
+    ...damageFields(m),
   };
 }
 for (const id of Object.keys(learnsetOut)) learnsetOut[id] = learnsetOut[id].filter((m) => movesOut[m]);

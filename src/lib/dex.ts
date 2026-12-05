@@ -55,6 +55,21 @@ export interface Move {
   accuracy: number;
   priority: number;
   contact?: boolean;
+  /** punch, bite, slicing, sound, pulse, bullet */
+  flags?: string[];
+  multihit?: number | [number, number];
+  multiaccuracy?: boolean;
+  willCrit?: boolean;
+  critRatio?: number;
+  recoil?: boolean;
+  /** 추가 효과가 있음 (우격다짐 대상) */
+  secondary?: boolean;
+  offStat?: 'def' | 'spd' | 'atk' | 'spa';
+  offPokemon?: 'target' | 'source';
+  defStat?: 'def' | 'spd';
+  ignoreDefensive?: boolean;
+  ignoreAbility?: boolean;
+  damage?: number | 'level';
 }
 
 export interface Item {

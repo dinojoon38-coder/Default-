@@ -251,3 +251,33 @@ td.ko { color: var(--danger); font-weight: 700; }
 .detail-item { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
 @media (max-width: 600px) { .detail-list { grid-template-columns: 1fr; } }
 table.mini th, table.mini td { white-space: nowrap; vertical-align: top; }
+
+/* 데미지 계산 */
+.field-bar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
+.field-bar label { font-size: 0.8rem; color: var(--muted); display: flex; flex-direction: column; gap: 2px; }
+.field-bar label.check { flex-direction: row; align-items: center; gap: 6px; min-height: 40px; color: var(--ink); font-size: 0.9rem; }
+.calc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+.calc-side, .calc-results { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.calc-side h3, .calc-results h3 { margin: 0; font-size: 1rem; }
+.presets { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.presets .muted { margin: 0 2px 0 4px; }
+.calc-state { display: flex; flex-direction: column; gap: 8px; }
+.boosts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.boosts label { font-size: 0.8rem; color: var(--muted); display: flex; flex-direction: column; gap: 2px; }
+.boosts select { color: var(--ink); }
+.boosts .stat { font-variant-numeric: tabular-nums; color: var(--ink); font-size: 0.85rem; text-align: center; }
+.checks { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.88rem; }
+.checks label { display: flex; align-items: center; gap: 6px; min-height: 36px; }
+.calc-row { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+.calc-row.ko { border-color: color-mix(in srgb, var(--red) 55%, var(--line)); }
+.calc-row p { margin: 4px 0 0; }
+.calc-line { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.calc-dmg { font-variant-numeric: tabular-nums; }
+.rolls summary { cursor: pointer; font-size: 0.82rem; color: var(--muted); min-height: 32px; display: flex; align-items: center; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; word-break: break-word; }
+@media (max-width: 760px) {
+  .calc-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 420px) {
+  .boosts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

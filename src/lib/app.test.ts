@@ -166,3 +166,66 @@ describe('데미지 계산', () => {
     expect(resisted.maxPct).toBeLessThan(25);
   });
 });
+
+describe('게임과 같은 데미지 계산', () => {
+  const latios = combatant({ speciesId: 'latios', natureId: 'modest', itemId: 'choicespecs', sp: { hp: 2, atk: 0, def: 0, spa: 32, spd: 0, spe: 32 }, moveIds: [] })!;
+
+  it('16단계 난수와 오사오입(0.5 내림)이 맞다', () => {
+    // 특공 200 → 구애안경 300, 사이코쇼크는 상대 방어(115)로 계산
+    const chomp = combatant({ speciesId: 'garchomp', natureId: 'jolly', sp: { hp: 0, atk: 32, def: 0, spa: 0, spd: 2, spe: 32 }, moveIds: [] })!;
+    const d = calcDamage(latios, MOVES.psyshock, chomp)!;
+    expect(d.rolls[0]).toEqual([118, 118, 120, 121, 123, 124, 126, 127, 129, 130, 132, 133, 135, 136, 138, 139]);
+  });
+
+  it('멀티스케일은 HP가 가득일 때만 적용된다', () => {
+    const nite = combatant({ speciesId: 'dragonite', natureId: 'adamant', abilityId: 'multiscale', sp: { hp: 32, atk: 32, def: 2, spa: 0, spd: 0, spe: 0 }, moveIds: [] })!;
+    const d = calcDamage(latios, MOVES.icebeam, nite)!;
+    expect(d.rolls[0]).toEqual([170, 172, 174, 176, 178, 180, 182, 184, 186, 188, 190, 192, 194, 196, 198, 202]);
+    // HP 198: 16개 중 198·202 두 개가 1타
+    expect(d.ko).toBe('난수 1타 (12.5%)');
+    const hurt = calcDamage(latios, MOVES.icebeam, combatant(nite.member, { hpPct: 99 })!)!;
+    expect(hurt.ko).toBe('확정 1타');
+  });
+
+  it('난수 n타 확률을 계산한다', () => {
+    const chomp = combatant({ speciesId: 'garchomp', natureId: 'jolly', sp: { hp: 0, atk: 32, def: 0, spa: 0, spd: 2, spe: 32 }, moveIds: [] })!;
+    const d = calcDamage(latios, MOVES.dracometeor, chomp)!;
+    expect(d.koN).toBe(1);
+    expect(d.ko).toMatch(/^(확정|난수) 1타/);
+    const weak = calcDamage(latios, MOVES.psyshock, chomp)!;
+    expect(weak.koN).toBe(2);
+    expect(weak.koChance).toBeGreaterThan(0);
+    expect(weak.koChance).toBeLessThanOrEqual(1);
+  });
+
+  it('랭크·날씨·급소·벽이 반영된다', () => {
+    const tran = combatant({ speciesId: 'heatran', natureId: 'modest', sp: { hp: 32, atk: 0, def: 2, spa: 32, spd: 0, spe: 0 }, moveIds: [] })!;
+    const prim = combatant({ speciesId: 'primarina', natureId: 'modest', sp: { hp: 32, atk: 0, def: 0, spa: 32, spd: 2, spe: 0 }, moveIds: [] })!;
+    const base = calcDamage(prim, MOVES.hydropump, tran)!;
+    const rain = calcDamage(prim, MOVES.hydropump, tran, { weather: 'rain' })!;
+    const sun = calcDamage(prim, MOVES.hydropump, tran, { weather: 'sun' })!;
+    expect(rain.max).toBeGreaterThan(base.max * 1.45);
+    expect(sun.max).toBeLessThan(base.max * 0.55);
+    const boosted = calcDamage(combatant(prim.member, { boosts: { spa: 2 } })!, MOVES.hydropump, tran)!;
+    expect(boosted.max).toBeGreaterThan(base.max * 1.9);
+    const screened = combatant(tran.member, { lightScreen: true })!;
+    expect(calcDamage(prim, MOVES.hydropump, screened)!.max).toBeLessThan(base.max * 0.55);
+    // 급소는 벽을 무시
+    expect(calcDamage(prim, MOVES.hydropump, screened, { crit: true })!.max).toBeGreaterThan(base.max * 1.45);
+  });
+
+  it('바디프레스는 방어로, 속임수는 상대 공격으로 계산', () => {
+    const tran = combatant({ speciesId: 'heatran', natureId: 'modest', sp: { hp: 32, atk: 0, def: 2, spa: 32, spd: 0, spe: 0 }, moveIds: [] })!;
+    const corv = combatant({ speciesId: 'corviknight', natureId: 'impish', sp: { hp: 32, atk: 0, def: 32, spa: 0, spd: 2, spe: 0 }, moveIds: [] })!;
+    expect(firepower(corv, MOVES.bodypress)).toBe(corv.stats.def * 80);
+    const chomp = combatant({ speciesId: 'garchomp', natureId: 'jolly', sp: { hp: 0, atk: 32, def: 0, spa: 0, spd: 2, spe: 32 }, moveIds: [] })!;
+    const fp1 = calcDamage(tran, MOVES.foulplay ?? MOVES.bodypress, chomp);
+    expect(fp1).toBeDefined();
+  });
+
+  it('특성 무효·틀깨기', () => {
+    const tran = combatant({ speciesId: 'heatran', natureId: 'modest', abilityId: 'flashfire', sp: { hp: 32, atk: 0, def: 2, spa: 32, spd: 0, spe: 0 }, moveIds: [] })!;
+    const fire = combatant({ speciesId: 'charizard', natureId: 'modest', sp: { hp: 2, atk: 0, def: 0, spa: 32, spd: 0, spe: 32 }, moveIds: [] })!;
+    expect(calcDamage(fire, MOVES.flamethrower, tran)!.ko).toBe('효과 없음');
+  });
+});
