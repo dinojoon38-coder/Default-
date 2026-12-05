@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { MOVES, NATURES, SPECIES, STAT_KO, TYPE_KO, type Move } from '../lib/dex';
+import { ABILITIES, MOVES, NATURES, SPECIES, STAT_KO, TYPE_KO, type Move } from '../lib/dex';
 import { spForKO, spToSurvive, type DefenseNeed, type OffenseNeed } from '../lib/spcalc';
 import type { ThreatInfo } from '../lib/analysis';
 import {
@@ -9,7 +9,7 @@ import {
 import type { TeamMember } from '../lib/team';
 import { MemberEditor } from './MemberEditor';
 import { SampleChips, SampleManager, type SampleProps } from './SampleManager';
-import { cloneMember, defaultStatus, type Sample } from '../lib/samples';
+import { STATUS_ABILITIES, cloneMember, defaultCondition, type Sample } from '../lib/samples';
 import { load, save } from '../lib/storage';
 import { fmt, pctRange } from '../lib/format';
 
@@ -89,10 +89,14 @@ function Side({
             <label><input type="checkbox" checked={!!state.reflect} onChange={(e) => set({ reflect: e.target.checked })} /> 리플렉터</label>
             <label><input type="checkbox" checked={!!state.lightScreen} onChange={(e) => set({ lightScreen: e.target.checked })} /> 빛의장막</label>
             <label><input type="checkbox" checked={!!state.auroraVeil} onChange={(e) => set({ auroraVeil: e.target.checked })} /> 오로라베일</label>
+            {member && (combatant(member)?.abilityId ?? '') && (
+              <label><input type="checkbox" checked={!state.abilityOff} onChange={(e) => set({ abilityOff: !e.target.checked })} /> 특성 {ABILITIES[combatant(member)!.abilityId!]?.ko ?? ''} 적용</label>
+            )}
             {c.abilityId === 'flashfire' && (
               <label><input type="checkbox" checked={!!state.flashFire} onChange={(e) => set({ flashFire: e.target.checked })} /> 타오르는불꽃 발동</label>
             )}
           </div>
+          {STATUS_ABILITIES[c.abilityId ?? ''] && <p className="muted small">{ABILITIES[c.abilityId!]?.ko}: {STATUS_ABILITIES[c.abilityId!].text}</p>}
           <p className="muted small">HP {c.curHp}/{c.stats.hp} · 물리 내구력 {fmt(bulk(c).physicalIndex)} · 특수 내구력 {fmt(bulk(c).specialIndex)}</p>
         </div>
       )}
@@ -205,7 +209,7 @@ export function CalcView({ team, threats, samples, onSave, onChange }: Props) {
     const a = clone(team[0] ?? threats[0]?.member ?? { speciesId: 'garchomp', natureId: 'jolly', sp: { hp: 2, atk: 32, def: 0, spa: 0, spd: 0, spe: 32 }, moveIds: ['earthquake'] });
     const t = threats.find((x) => x.member && x.member.speciesId !== a.speciesId);
     const b = t?.member ? clone(t.member) : undefined;
-    return { a, b, sa: { status: defaultStatus(a) }, sb: { status: defaultStatus(b) }, field: {} };
+    return { a, b, sa: defaultCondition(a, combatant(a)?.abilityId), sb: defaultCondition(b, b && combatant(b)?.abilityId), field: {} };
   });
   const [a, setA] = useState<TeamMember | undefined>(init.a);
   const [b, setB] = useState<TeamMember | undefined>(init.b);
@@ -220,7 +224,7 @@ export function CalcView({ team, threats, samples, onSave, onChange }: Props) {
   const resetState = (m: TeamMember | undefined, prev: CombatState, prevMember?: TeamMember): CombatState => {
     const sameSpecies = m && prevMember && m.speciesId === prevMember.speciesId;
     const base = sameSpecies ? prev : { reflect: prev.reflect, lightScreen: prev.lightScreen, auroraVeil: prev.auroraVeil };
-    const status = defaultStatus(m);
+    const status = m ? defaultCondition(m, combatant(m)?.abilityId).status : '';
     if (!sameSpecies) return { ...base, status };
     if (m?.itemId !== prevMember?.itemId && status) return { ...base, status };
     return base;

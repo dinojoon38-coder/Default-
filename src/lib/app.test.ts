@@ -230,7 +230,7 @@ describe('게임과 같은 데미지 계산', () => {
   });
 });
 
-import { sampleFor, newSample } from './samples';
+import { sampleFor, newSample, defaultCondition } from './samples';
 
 describe('독폭주·샘플', () => {
   it('독폭주는 독 상태에서 물리 기술 위력 2배 (Champions)', () => {
@@ -239,6 +239,15 @@ describe('독폭주·샘플', () => {
     const healthy = calcDamage(combatant(z)!, MOVES.closecombat, chomp)!;
     const poisoned = calcDamage(combatant(z, { status: 'tox' })!, MOVES.closecombat, chomp)!;
     expect(poisoned.max / healthy.max).toBeGreaterThan(1.9);
+  });
+  it('조건 기본값: 독폭주는 독 상태, 특성 끄면 2배 사라짐', () => {
+    const z = { speciesId: 'zangoose', natureId: 'jolly', abilityId: 'toxicboost', itemId: 'lifeorb', sp: { hp: 2, atk: 32, def: 0, spa: 0, spd: 0, spe: 32 }, moveIds: ['facade'] };
+    expect(defaultCondition(z, 'toxicboost').status).toBe('tox');
+    expect(defaultCondition({ ...z, abilityId: 'immunity' }, 'immunity').status).toBe('');
+    const chomp = combatant({ speciesId: 'garchomp', natureId: 'jolly', sp: { hp: 0, atk: 32, def: 0, spa: 0, spd: 2, spe: 32 }, moveIds: [] })!;
+    const on = calcDamage(combatant(z, { status: 'tox' })!, MOVES.closecombat, chomp)!;
+    const off = calcDamage(combatant(z, { status: 'tox', abilityOff: true })!, MOVES.closecombat, chomp)!;
+    expect(on.max / off.max).toBeGreaterThan(1.9);
   });
   it('환경 예상 세트를 샘플로 바꾼다', () => {
     const s = newSample({ speciesId: 'garchomp', natureId: 'adamant', itemId: 'choicescarf', sp: { hp: 0, atk: 32, def: 2, spa: 0, spd: 0, spe: 32 }, moveIds: ['earthquake', 'outrage'] });

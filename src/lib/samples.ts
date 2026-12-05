@@ -34,3 +34,26 @@ export function defaultStatus(m?: TeamMember): '' | 'tox' | 'brn' {
   if (m?.itemId === 'flameorb') return 'brn';
   return '';
 }
+
+// ---------- 조건부 특성·도구 ----------
+
+/** 상태 이상에 따라 효과가 바뀌는 특성 */
+export const STATUS_ABILITIES: Record<string, { status: 'tox' | 'brn' | 'any'; text: string }> = {
+  toxicboost: { status: 'tox', text: '독·맹독일 때 물리 기술 위력 2배' },
+  flareboost: { status: 'brn', text: '화상일 때 특수 기술 위력 1.5배' },
+  guts: { status: 'any', text: '상태 이상일 때 공격 1.5배 (화상 감소 무시)' },
+  marvelscale: { status: 'any', text: '상태 이상일 때 방어 1.5배' },
+  quickfeet: { status: 'any', text: '상태 이상일 때 스피드 1.5배' },
+  poisonheal: { status: 'tox', text: '독일 때 매 턴 회복' },
+};
+/** HP가 1/3 이하일 때 발동 */
+export const PINCH_ABILITIES = new Set(['blaze', 'torrent', 'overgrow', 'swarm']);
+
+/** 이 포켓몬의 계산 조건 기본값: 독구슬·화염구슬이면 상태 이상, 상태 특성이면 그 상태 */
+export function defaultCondition(m?: TeamMember, abilityId?: string): { status: '' | 'tox' | 'brn' | 'par' | 'psn' } {
+  const orb = defaultStatus(m);
+  if (orb) return { status: orb };
+  const sa = STATUS_ABILITIES[abilityId ?? ''];
+  if (sa && sa.status !== 'any' && abilityId !== 'poisonheal') return { status: sa.status };
+  return { status: '' };
+}

@@ -1,4 +1,7 @@
-import { MOVES, SPECIES, TYPE_KO } from '../lib/dex';
+import { useState } from 'react';
+import { ABILITIES, MOVES, SPECIES, TYPE_KO } from '../lib/dex';
+import { PINCH_ABILITIES, STATUS_ABILITIES, defaultCondition } from '../lib/samples';
+import { STATUS_KO, type CombatState, type Status } from '../lib/damage';
 import type { ThreatInfo } from '../lib/analysis';
 import { BULK_DIVISOR, bestHit, bulk, calcDamage, combatant, firepower, movePower } from '../lib/damage';
 import { fmt, pctRange, rollsTitle } from '../lib/format';
@@ -15,13 +18,21 @@ interface Props {
 
 /** 접어 두는 내구·결정력 상세 */
 export function MemberDetail({ member, threats, count = 3, open }: Props) {
-  const me = combatant(member);
-  if (!me) return null;
+  const raw = combatant(member);
+  const ability = raw?.abilityId ?? '';
+  const [cond, setCond] = useState<CombatState>(() => defaultCondition(member, ability));
+  const me = combatant(member, cond);
+  if (!raw || !me) return null;
+  const set = (p: Partial<CombatState>) => setCond({ ...cond, ...p });
+  const sa = STATUS_ABILITIES[ability];
+  const hasFacade = member.moveIds.includes('facade');
+  const statusRelevant = !!sa || hasFacade || member.itemId === 'toxicorb' || member.itemId === 'flameorb';
+  const abilityKo = ABILITIES[ability]?.ko ?? ability;
   const base = SPECIES[member.speciesId];
   const foes = threats
     .filter((t) => t.member && SPECIES[t.id]?.baseSpecies !== base?.baseSpecies)
     .slice(0, count)
-    .map((t) => ({ t, c: combatant(t.member!) }))
+    .map((t) => ({ t, c: combatant(t.member!, defaultCondition(t.member!, combatant(t.member!)?.abilityId)) }))
     .filter((x): x is { t: ThreatInfo; c: NonNullable<ReturnType<typeof combatant>> } => !!x.c);
   const b = bulk(me);
   const attacks = member.moveIds.map((id) => MOVES[id]).filter((m) => m && m.category !== 'Status');
@@ -29,6 +40,29 @@ export function MemberDetail({ member, threats, count = 3, open }: Props) {
   return (
     <details className="detail" open={open}>
       <summary>내구·결정력 보기</summary>
+
+      <div className="cond">
+        <span className="muted small">계산 조건</span>
+        {ability && (
+          <label className="check">
+            <input type="checkbox" checked={!cond.abilityOff} onChange={(e) => set({ abilityOff: !e.target.checked })} /> 특성 {abilityKo} 적용
+          </label>
+        )}
+        {statusRelevant && (
+          <label>상태 이상
+            <select value={cond.status ?? ''} onChange={(e) => set({ status: e.target.value as Status })}>
+              {(['', 'tox', 'psn', 'brn', 'par'] as Status[]).map((x) => <option key={x} value={x}>{STATUS_KO[x]}</option>)}
+            </select>
+          </label>
+        )}
+        {ability === 'flashfire' && !cond.abilityOff && (
+          <label className="check"><input type="checkbox" checked={!!cond.flashFire} onChange={(e) => set({ flashFire: e.target.checked })} /> 타오르는불꽃 발동</label>
+        )}
+        {PINCH_ABILITIES.has(ability) && !cond.abilityOff && (
+          <label className="check"><input type="checkbox" checked={(cond.hpPct ?? 100) <= 33} onChange={(e) => set({ hpPct: e.target.checked ? 33 : 100 })} /> HP 1/3 이하 ({abilityKo} 발동)</label>
+        )}
+        {sa && !cond.abilityOff && <p className="muted small">{abilityKo}: {sa.text}{cond.status ? ` · 지금 ${STATUS_KO[cond.status]} 상태로 계산` : ' · 지금은 상태 이상 없이 계산'}</p>}
+      </div>
 
       <h4>내구력</h4>
       <div className="bulk">
@@ -70,7 +104,7 @@ export function MemberDetail({ member, threats, count = 3, open }: Props) {
               {attacks.map((m) => (
                 <tr key={m.id}>
                   <td>{m.ko}<br /><span className="muted small">{TYPE_KO[m.type]}·{m.category === 'Physical' ? '물리' : '특수'}</span></td>
-                  <td className="num">{movePower(m, me) || '-'}</td>
+                  <td className="num">{movePower(m, me) || '-'}{m.id === 'facade' && me.status && me.status !== 'slp' ? '×2' : ''}</td>
                   <td className="num">{firepower(me, m) ? fmt(firepower(me, m)) : '-'}</td>
                   {foes.map(({ t, c }) => {
                     const d = calcDamage(me, m, c);

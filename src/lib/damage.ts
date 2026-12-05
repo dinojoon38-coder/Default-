@@ -27,6 +27,8 @@ export interface CombatState {
   hpPct?: number;
   /** 타오르는불꽃 발동 후 */
   flashFire?: boolean;
+  /** 특성을 적용하지 않음 (특성 미발동 가정) */
+  abilityOff?: boolean;
   /** 이 포켓몬 쪽에 깔린 벽 */
   reflect?: boolean;
   lightScreen?: boolean;
@@ -68,7 +70,7 @@ export function combatant(m: TeamMember, state: CombatState = {}): Combatant | u
     // 서투름이면 도구 효과 없음 (메가스톤 제외)
     itemId: m.abilityId === 'klutz' && !isMega ? undefined : m.itemId,
     // 메가진화하면 메가 폼의 특성이 됩니다.
-    abilityId: isMega ? toID(form.abilities[0]) : (m.abilityId ?? toID(form.abilities[0] ?? '')),
+    abilityId: state.abilityOff ? '' : isMega ? toID(form.abilities[0]) : (m.abilityId ?? toID(form.abilities[0] ?? '')),
     boosts: state.boosts ?? {},
     status: state.status ?? '',
     curHp: hpPct >= 100 ? stats.hp : Math.max(1, Math.floor((stats.hp * hpPct) / 100)),

@@ -3,6 +3,7 @@
 import { MOVES, SPECIES } from './dex';
 import { bestHit, combatant, effectiveSpeed, type Combatant, type DamageResult, type Field } from './damage';
 import { battleForm, type TeamMember } from './team';
+import { defaultCondition } from './samples';
 
 export interface Duel {
   /** +2(매우 유리) ~ -2(매우 불리) */
@@ -70,8 +71,10 @@ const isMegaHolder = (m: TeamMember) => {
 };
 
 export function recommendSelection(mine: TeamMember[], opps: TeamMember[], field: Field = {}, count = 3): SelectionResult {
-  const me = mine.map((m) => combatant(m));
-  const op = opps.map((m) => combatant(m));
+  // 독구슬·독폭주처럼 상태 이상이 전제인 세트는 그 상태로 계산
+  const withCond = (m: TeamMember) => combatant(m, defaultCondition(m, combatant(m)?.abilityId));
+  const me = mine.map(withCond);
+  const op = opps.map(withCond);
   const matrix = me.map((a) => op.map((b) => (a && b ? duel(a, b, field) : { score: -2, first: 'tie' as const, text: '-' })));
 
   const trios: number[][] = [];
