@@ -91,7 +91,7 @@ export default function App() {
             onUseTeam={(t) => { setTeam([...t, ...Array(6).fill(undefined)].slice(0, 6)); go('analyze'); }}
           />
         )}
-        {tab === 'analyze' && <AnalysisView team={team} setTeam={setTeam} threats={threats} {...sampleActions} />}
+        {tab === 'analyze' && <AnalysisView team={team} setTeam={setTeam} threats={threats} usageRanking={ranking} {...sampleActions} />}
         {tab === 'select' && <SelectionView team={members} threats={threats} samples={samples} />}
         {tab === 'calc' && <CalcView team={members} threats={threats} {...sampleActions} />}
         {tab === 'meta' && (

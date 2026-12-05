@@ -1,7 +1,7 @@
 // 선출 추천: 상대 6마리를 보고 내 6마리 중 3마리와 선봉을 고릅니다.
 // 1:1 대면마다 게임과 같은 데미지 계산으로 "몇 번 때려야 쓰러지는지"와 스피드를 비교합니다.
 import { MOVES, SPECIES } from './dex';
-import { bestHit, combatant, effectiveSpeed, type Combatant, type DamageResult, type Field } from './damage';
+import { bestHit, combatant, effectiveSpeed, faceOff, type Combatant, type DamageResult, type Field } from './damage';
 import { battleForm, type TeamMember } from './team';
 import { defaultCondition } from './samples';
 
@@ -38,7 +38,9 @@ function movesFirst(me: Combatant, hit: DamageResult | undefined, opp: Combatant
   return a > b ? 'me' : a < b ? 'opp' : 'tie';
 }
 
-export function duel(me: Combatant, opp: Combatant, field: Field = {}): Duel {
+export function duel(me0: Combatant, opp0: Combatant, field0: Field = {}): Duel {
+  // 등장 직후 상태 (위협 · 날씨 · 필드 특성)
+  const { a: me, b: opp, field } = faceOff(me0, opp0, field0);
   const myHit = bestHit(me, me.member.moveIds, opp, field);
   const oppHit = bestHit(opp, opp.member.moveIds, me, field);
   const first = movesFirst(me, myHit, opp, oppHit, field);

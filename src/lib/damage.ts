@@ -6,7 +6,7 @@
 //   4) 기본 데미지 = ⌊⌊⌊22 × 위력 × 공격 ÷ 방어⌋ ÷ 50⌋ + 2
 //   5) 날씨 → 급소(×1.5 내림) → 난수(85~100, 16단계) → 자속 → 상성 → 화상 → 최종 보정
 // 각 단계의 "오사오입"은 0.5를 내리는 게임식 반올림입니다.
-import { ITEMS, MOVES, TYPE_KO, toID, typeEffectiveness, type Move, type Species, type StatsTable, type TypeName } from './dex';
+import { ABILITIES, ITEMS, MOVES, TYPE_KO, toID, typeEffectiveness, type Move, type Species, type StatsTable, type TypeName } from './dex';
 import { battleForm, calcStats, type TeamMember } from './team';
 
 export type BoostStat = 'atk' | 'def' | 'spa' | 'spd' | 'spe';
@@ -40,6 +40,8 @@ export interface Field {
   terrain?: Terrain;
   /** 급소에 맞은 경우 */
   crit?: boolean;
+  /** false면 등장 시 특성(위협·날씨·필드)을 자동으로 넣지 않음 */
+  entry?: boolean;
 }
 
 export interface Combatant {
@@ -128,6 +130,7 @@ const BREAKABLE = new Set([
   'motordrive', 'dryskin', 'eartheater', 'multiscale', 'furcoat', 'thickfat', 'fluffy', 'filter', 'solidrock',
   'heatproof', 'waterbubble', 'purifyingsalt', 'wonderguard', 'soundproof', 'bulletproof', 'punkrock',
   'marvelscale', 'grasspelt', 'sturdy', 'unaware', 'auraguard', 'icescales', 'friendguard', 'disguise',
+  'shellarmor', 'battlearmor',
 ]);
 const MOLD_BREAKERS = new Set(['moldbreaker', 'teravolt', 'turboblaze']);
 const NO_ATE = new Set(['weatherball', 'terrainpulse', 'judgment', 'multiattack', 'naturalgift', 'technoblast', 'revelationdance']);
@@ -479,7 +482,8 @@ function hitDamage(ctx: HitCtx): HitResult {
     return { rolls: Array(16).fill(Math.max(1, tr(def.curHp / 2))), eff, usedBerry: false, usedGem: false };
   }
 
-  const crit = !!field.crit || !!m.willCrit || (ab === 'merciless' && (def.status === 'psn' || def.status === 'tox'));
+  const crit = (!!field.crit || !!m.willCrit || (ab === 'merciless' && (def.status === 'psn' || def.status === 'tox')))
+    && dab !== 'shellarmor' && dab !== 'battlearmor';
   const stab = hasType(att, type) || ab === 'protean' || ab === 'libero';
   const it = att.itemId ?? '';
   const { bp, attack, usedGem } = offense({ info, att, def, field, hit, gem: ctx.gem, crit });
@@ -784,4 +788,74 @@ export function bulk(c: Combatant, field: Field = {}): Bulk {
     physicalIndex: Math.round(physical / BULK_DIVISOR),
     specialIndex: Math.round(special / BULK_DIVISOR),
   };
+}
+
+// ---------- 등장 시 특성 (위협 · 날씨 · 필드) ----------
+
+export const WEATHER_SETTERS: Record<string, Weather> = {
+  drought: 'sun', orichalcumpulse: 'sun', drizzle: 'rain', sandstream: 'sand', snowwarning: 'snow',
+};
+export const TERRAIN_SETTERS: Record<string, Terrain> = {
+  electricsurge: 'electric', hadronengine: 'electric', grassysurge: 'grassy', psychicsurge: 'psychic', mistysurge: 'misty',
+};
+/** 위협이 통하지 않는 특성 (9세대 기준) */
+const INTIMIDATE_IMMUNE = new Set(['clearbody', 'whitesmoke', 'fullmetalbody', 'hypercutter', 'innerfocus', 'owntempo', 'oblivious', 'scrappy', 'mirrorarmor']);
+
+const abKo = (id: string) => ABILITIES[id]?.ko ?? id;
+/** 받침에 맞게 '으로/로' */
+const ro = (w: string) => {
+  const c = w.charCodeAt(w.length - 1) - 0xac00;
+  const jong = c >= 0 && c < 11172 ? c % 28 : 0;
+  return w + (jong === 0 || jong === 8 ? '로' : '으로');
+};
+
+/** target이 source의 위협을 받았을 때의 랭크 변화와 설명 */
+export function intimidateEffect(target: Combatant, source: Combatant): { boosts: Boosts; text: string } | undefined {
+  if (source.abilityId !== 'intimidate') return undefined;
+  const ab = target.abilityId ?? '';
+  const who = target.form.ko;
+  if (target.itemId === 'clearamulet') return { boosts: {}, text: `${who}: ${ro(ITEMS.clearamulet?.ko ?? '클리어참')} 위협 무효` };
+  if (ab === 'guarddog') return { boosts: { atk: 1 }, text: `${who}: ${ro(abKo('guarddog'))} 공격 +1` };
+  if (INTIMIDATE_IMMUNE.has(ab)) return { boosts: {}, text: `${who}: ${ro(abKo(ab))} 위협 무효` };
+  if (ab === 'contrary') return { boosts: { atk: 1 }, text: `${who}: ${ro(abKo(ab))} 공격 +1` };
+  if (ab === 'defiant') return { boosts: { atk: 1 }, text: `${who}: 위협 -1, ${abKo(ab)} +2 → 공격 +1` };
+  if (ab === 'competitive') return { boosts: { atk: -1, spa: 2 }, text: `${who}: 위협으로 공격 -1, ${ro(abKo(ab))} 특공 +2` };
+  if (ab === 'rattled') return { boosts: { atk: -1, spe: 1 }, text: `${who}: 위협으로 공격 -1, ${ro(abKo(ab))} 스피드 +1` };
+  if (ab === 'simple') return { boosts: { atk: -2 }, text: `${who}: ${ro(abKo(ab))} 공격 -2` };
+  return { boosts: { atk: -1 }, text: `${who}: ${ro(abKo('intimidate'))} 공격 -1` };
+}
+
+const addBoosts = (a: Boosts, b: Boosts): Boosts => {
+  const out: Boosts = { ...a };
+  for (const [k, v] of Object.entries(b) as [BoostStat, number][]) out[k] = Math.max(-6, Math.min(6, (out[k] ?? 0) + v));
+  return out;
+};
+
+export interface Matchup { a: Combatant; b: Combatant; field: Field; notes: string[] }
+
+/**
+ * 두 포켓몬이 마주했을 때(메가진화 포함 등장 직후)의 상태.
+ * 위협 랭크 변화, 날씨·필드 특성(field.weather/terrain가 비어 있을 때만)을 넣습니다. 둘 다 날씨를 부르면 늦게 움직이는 쪽 날씨가 남습니다.
+ */
+export function faceOff(a: Combatant, b: Combatant, field: Field = {}): Matchup {
+  if (field.entry === false) return { a, b, field, notes: [] };
+  const notes: string[] = [];
+  const ia = intimidateEffect(a, b);
+  const ib = intimidateEffect(b, a);
+  const na = ia ? { ...a, boosts: addBoosts(a.boosts, ia.boosts) } : a;
+  const nb = ib ? { ...b, boosts: addBoosts(b.boosts, ib.boosts) } : b;
+  if (ia) notes.push(ia.text);
+  if (ib) notes.push(ib.text);
+  const f: Field = { ...field };
+  // 느린 쪽이 나중에 발동
+  const order = effectiveSpeed(a) >= effectiveSpeed(b) ? [a, b] : [b, a];
+  if (field.weather === undefined) {
+    for (const c of order) { const w = WEATHER_SETTERS[c.abilityId ?? '']; if (w) f.weather = w; }
+    if (f.weather) notes.push(`${order.filter((c) => WEATHER_SETTERS[c.abilityId ?? '']).map((c) => c.form.ko).pop()}의 특성으로 ${WEATHER_KO[f.weather]}`);
+  }
+  if (field.terrain === undefined) {
+    for (const c of order) { const t = TERRAIN_SETTERS[c.abilityId ?? '']; if (t) f.terrain = t; }
+    if (f.terrain) notes.push(`${order.filter((c) => TERRAIN_SETTERS[c.abilityId ?? '']).map((c) => c.form.ko).pop()}의 특성으로 ${TERRAIN_KO[f.terrain]}`);
+  }
+  return { a: na, b: nb, field: f, notes };
 }

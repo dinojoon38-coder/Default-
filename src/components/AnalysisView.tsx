@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { analyzeTeam, type ThreatInfo } from '../lib/analysis';
 import { validateTeam } from '../lib/regulation';
-import { exportTeam, importTeam, type TeamMember } from '../lib/team';
+import { battleForm, exportTeam, importTeam, type TeamMember } from '../lib/team';
 import { MemberEditor } from './MemberEditor';
 import { MemberDetail } from './MemberDetail';
 import { SPECIES } from '../lib/dex';
@@ -9,14 +9,18 @@ import { SampleChips, SampleManager, type SampleProps } from './SampleManager';
 import { cloneMember } from '../lib/samples';
 import { CoverageGrid, DefenseTable, FeedbackList, IssueList, MatchupTable } from './Panels';
 import { SpeedTiers } from './SpeedTiers';
+import { buildTeam, reviewTeam } from '../lib/builder';
+import { STYLE_KO } from '../lib/intent';
+import { generateSet } from '../lib/sets';
 
 interface Props extends SampleProps {
   team: (TeamMember | undefined)[];
   setTeam: (t: (TeamMember | undefined)[]) => void;
   threats: ThreatInfo[];
+  usageRanking: string[];
 }
 
-export function AnalysisView({ team, setTeam, threats, samples, onSave, onChange }: Props) {
+export function AnalysisView({ team, setTeam, threats, usageRanking, samples, onSave, onChange }: Props) {
   const putSample = (m: TeamMember) => {
     const i = team.findIndex((x) => !x);
     if (i < 0) return;
@@ -28,6 +32,29 @@ export function AnalysisView({ team, setTeam, threats, samples, onSave, onChange
   const members = useMemo(() => team.filter((m): m is TeamMember => !!m), [team]);
   const issues = useMemo(() => validateTeam(members), [members]);
   const analysis = useMemo(() => analyzeTeam(members, threats), [members, threats]);
+  const review = useMemo(() => reviewTeam(members, threats, usageRanking), [members, threats, usageRanking]);
+
+  // 교체 후보로 바꾸기: 자동 세트, 도구는 나머지와 겹치지 않게
+  const replaceWith = (slot: number, speciesId: string, megaStoneId?: string) => {
+    const g = generateSet(speciesId, { megaStoneId });
+    if (!g) return;
+    const used = new Set(team.filter((x, k) => x && k !== slot).map((x) => x!.itemId).filter(Boolean));
+    const m = cloneMember(g.member);
+    if (!megaStoneId) m.itemId = g.itemPrefs.find((id) => !used.has(id));
+    setTeam(team.map((x, k) => (k === slot ? m : x)));
+  };
+  const slotOf = (i: number) => team.indexOf(members[i]);
+  // 빈 칸 채우기: 지금 파티를 그대로 핵심으로 두고 「파티 짜기」와 같은 방식으로 나머지를 고름
+  const [filling, setFilling] = useState(false);
+  const fillEmpty = () => {
+    setFilling(true);
+    setTimeout(() => {
+      const r = buildTeam({ cores: members.map((m) => ({ speciesId: m.speciesId, member: m, sampleName: '내 파티' })), threats, usageRanking });
+      const added = r.picks.slice(members.length).map((pk) => cloneMember(pk.set.member));
+      setTeam([...members, ...added, ...Array(6).fill(undefined)].slice(0, 6));
+      setFilling(false);
+    }, 10);
+  };
 
   const doImport = () => {
     const r = importTeam(paste);
@@ -89,6 +116,47 @@ export function AnalysisView({ team, setTeam, threats, samples, onSave, onChange
             </div>
             <FeedbackList feedback={analysis.feedback} />
           </section>
+          {review && (
+            <section>
+              <h2>포켓몬별 역할 · 교체 후보</h2>
+              <p className="muted small">
+                「파티 짜기」와 같은 기준(상성 보완 · 공격 범위 · 사용률 상위권 대응 · 역할 분담)으로 한 마리씩 빼 보고 그 포켓몬이 맡는 역할을 찾았습니다.
+                교체 후보는 그 자리를 바꾸면 파티 점수가 오르는 포켓몬(자동 세트)이고, 누르면 바로 바뀝니다.
+                {review.styles.length > 0 && <> 읽힌 구성: {review.styles.map((st) => STYLE_KO[st]).join(' · ')}.</>}
+              </p>
+              {members.length < 6 && (
+                <p>
+                  <button className="primary" disabled={filling} onClick={fillEmpty}>{filling ? '고르는 중…' : `빈 칸 ${6 - members.length}자리 자동으로 채우기`}</button>
+                  <span className="muted small"> 지금 넣은 포켓몬은 그대로 두고 「파티 짜기」와 같은 방식으로 나머지를 고릅니다.</span>
+                </p>
+              )}
+              <div className="cards">
+                {members.map((m, i) => {
+                  const r = review.members[i];
+                  if (!r) return null;
+                  return (
+                    <div key={i} className={`card review ${r.weakest ? 'weak' : ''}`}>
+                      <div className="card-head">
+                        <strong>{(battleForm(m) ?? SPECIES[m.speciesId])?.ko}</strong>
+                        {r.weakest && <span className="badge">기여도 가장 낮음</span>}
+                      </div>
+                      <ul className="reasons">{r.reasons.map((x) => <li key={x}>{x}</li>)}</ul>
+                      {r.alternatives.length > 0 ? (
+                        <div className="alts">
+                          <span className="muted small">바꾸면 좋아지는 후보</span>
+                          {r.alternatives.map((a) => (
+                            <button key={a.speciesId + (a.megaStoneId ?? '')} className="chip" title={`파티 점수 +${a.gain}`} onClick={() => replaceWith(slotOf(i), a.speciesId, a.megaStoneId)}>
+                              {a.ko} <span className="muted small">+{a.gain}</span>
+                            </button>
+                          ))}
+                        </div>
+                      ) : <p className="muted small">이 자리를 바꿔서 더 좋아지는 후보가 없습니다.</p>}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
           <section>
             <h2>방어 상성</h2>
             <p className="muted small">받는 데미지 배율입니다. 빈칸은 등배이고, 메가스톤을 지닌 포켓몬은 메가 폼 기준입니다.</p>

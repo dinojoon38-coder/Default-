@@ -177,6 +177,48 @@ function evaluate(team: Profile[], ctx: Ctx): Breakdown {
   return { total: s, weakTypes, unanswered, seTypes, threatOk, tags };
 }
 
+
+/** prev 파티에 p를 더했을 때 좋아진 점 */
+function describeAdd(prev: Profile[], p: Profile, before: Breakdown, after: Breakdown, ctx: Ctx, usageRank: Map<string, number>, fallback = '전체 균형 점수가 가장 높은 선택'): string[] {
+  const reasons: string[] = [];
+  const { threats, styles } = ctx;
+  if (p.isMega) reasons.push('메가진화 후보');
+  const covered = [...before.unanswered].filter((t) => !after.unanswered.has(t));
+  if (covered.length) {
+    const victims = prev.filter((q) => covered.some((t) => q.def[TYPES.indexOf(t)] > 1)).map((q) => q.form.ko);
+    reasons.push(`${[...new Set(victims)].slice(0, 2).join('·')}의 약점 ${josa(covered.map((t) => TYPE_KO[t]).join('·'), '을를')} 받아 줌`);
+  }
+  const newSE = [...after.seTypes].filter((t) => !before.seTypes.has(t));
+  if (newSE.length) reasons.push(`${newSE.map((t) => TYPE_KO[t]).join('·')} 타입 약점 찌르기 추가`);
+  const newThreats = threats.filter((_, k) => after.threatOk[k] && !before.threatOk[k]);
+  const newTargets = newThreats.filter((t) => t.targeted);
+  if (newTargets.length) reasons.push(`지목한 상대 ${newTargets.map((t) => t.species.ko).join(', ')} 대응`);
+  const newRanked = newThreats.filter((t) => !t.targeted);
+  if (newRanked.length) reasons.push(`환경 ${newRanked.slice(0, 3).map((t) => `${t.rank}위 ${t.species.ko}`).join(', ')} 대응`);
+  const styleGain = styleScore([...prev, p], styles) - styleScore(prev, styles);
+  if (styleGain >= 3) reasons.push(`${styles.map((st) => STYLE_KO[st]).join('·')} 구성에 맞음`);
+  const newTags = [...after.tags].filter((t) => !before.tags.has(t) && TAG_KO[t]);
+  if (newTags.length) reasons.push(`${newTags.map((t) => TAG_KO[t]).join(', ')} 역할`);
+  const rank = usageRank.get(p.base.id);
+  if (rank) reasons.push(`현재 사용률 ${rank}위`);
+  if (reasons.length === (p.isMega ? 1 : 0)) reasons.push(fallback);
+  return reasons;
+}
+
+/** 자동 세트 후보 전체 */
+function makePool(profile: (s: GeneratedSet) => Profile | undefined, skip: (sp: Species) => boolean): Profile[] {
+  const pool: Profile[] = [];
+  for (const sp of SELECTABLE_SPECIES) {
+    if (skip(sp) || sp.tier === 'NFE' || sp.tier === 'LC') continue;
+    for (const set of setVariants(sp.id)) {
+      if (set.member.moveIds.length < 2) continue;
+      const p = profile(set);
+      if (p) pool.push(p);
+    }
+  }
+  return pool;
+}
+
 export const MAX_MEGA = 2;
 
 /** 핵심 포켓몬 입력. 도구·특성·성격·기술은 넣지 않으면 자동 */
@@ -284,15 +326,7 @@ export function buildTeam(opts: BuildOptions): BuildResult {
   const coreBases = new Set(starts[0].map((p) => p.base.baseSpecies));
   const exclude = new Set(opts.exclude ?? []);
 
-  const pool: Profile[] = [];
-  for (const sp of SELECTABLE_SPECIES) {
-    if (coreBases.has(sp.baseSpecies) || exclude.has(sp.id) || sp.tier === 'NFE' || sp.tier === 'LC') continue;
-    for (const set of setVariants(sp.id)) {
-      if (set.member.moveIds.length < 2) continue;
-      const p = profile(set);
-      if (p) pool.push(p);
-    }
-  }
+  const pool = makePool(profile, (sp) => coreBases.has(sp.baseSpecies) || exclude.has(sp.id));
 
   // 빔 서치
   const BEAM = 8;
@@ -335,26 +369,7 @@ export function buildTeam(opts: BuildOptions): BuildResult {
       reasons.push(opts.cores[i].member ? `직접 고른 핵심 포켓몬 · 내 샘플 「${opts.cores[i].sampleName ?? '샘플'}」 그대로` : '직접 고른 핵심 포켓몬');
       if (p.isMega && !coreItem(opts.cores[i])) reasons.push(`메가진화가 파티 균형에 더 좋아 ${p.form.ko}로 구성`);
     } else {
-      if (p.isMega) reasons.push('메가진화 후보');
-      const covered = [...before.unanswered].filter((t) => !after.unanswered.has(t));
-      if (covered.length) {
-        const victims = best.slice(0, i).filter((q) => covered.some((t) => q.def[TYPES.indexOf(t)] > 1)).map((q) => q.form.ko);
-        reasons.push(`${[...new Set(victims)].slice(0, 2).join('·')}의 약점 ${josa(covered.map((t) => TYPE_KO[t]).join('·'), '을를')} 받아 줌`);
-      }
-      const newSE = [...after.seTypes].filter((t) => !before.seTypes.has(t));
-      if (newSE.length) reasons.push(`${newSE.map((t) => TYPE_KO[t]).join('·')} 타입 약점 찌르기 추가`);
-      const newThreats = threats.filter((_, k) => after.threatOk[k] && !before.threatOk[k]);
-      const newTargets = newThreats.filter((t) => t.targeted);
-      if (newTargets.length) reasons.push(`지목한 상대 ${newTargets.map((t) => t.species.ko).join(', ')} 대응`);
-      const newRanked = newThreats.filter((t) => !t.targeted);
-      if (newRanked.length) reasons.push(`환경 ${newRanked.slice(0, 3).map((t) => `${t.rank}위 ${t.species.ko}`).join(', ')} 대응`);
-      const styleGain = styleScore(best.slice(0, i + 1), styles) - styleScore(best.slice(0, i), styles);
-      if (styleGain >= 3) reasons.push(`${styles.map((st) => STYLE_KO[st]).join('·')} 구성에 맞음`);
-      const newTags = [...after.tags].filter((t) => !before.tags.has(t) && TAG_KO[t]);
-      if (newTags.length) reasons.push(`${newTags.map((t) => TAG_KO[t]).join(', ')} 역할`);
-      const rank = usageRank.get(p.base.id);
-      if (rank) reasons.push(`현재 사용률 ${rank}위`);
-      if (reasons.length === (p.isMega ? 1 : 0)) reasons.push('전체 균형 점수가 가장 높은 선택');
+      reasons.push(...describeAdd(best.slice(0, i), p, before, after, ctx, usageRank));
     }
 
     // 대안: 이 자리를 바꿨을 때 점수가 높은 후보
@@ -404,4 +419,80 @@ export function buildTeams(opts: BuildOptions, count = 3): BuildResult[] {
     results.push(r);
   }
   return results;
+}
+
+// ---------- 직접 짠 파티 평가 ----------
+
+export interface MemberReview {
+  /** 이 포켓몬이 빠지면 잃는 것 */
+  reasons: string[];
+  /** 파티 점수 기여 (빠졌을 때 줄어드는 점수) */
+  contribution: number;
+  /** 기여가 가장 낮은 자리 */
+  weakest: boolean;
+  /** 이 자리를 바꾸면 점수가 오르는 후보 */
+  alternatives: (Alternative & { gain: number })[];
+}
+
+export interface TeamReview {
+  members: MemberReview[];
+  styles: Style[];
+  score: number;
+}
+
+/** 파티에서 읽히는 구성 (날씨 특성, 트릭룸) */
+function detectStyles(team: Profile[]): Style[] {
+  const styles: Style[] = [];
+  for (const [st, w] of Object.entries(WEATHER) as [Style, NonNullable<(typeof WEATHER)[Style]>][]) {
+    if (team.some((p) => w.setter.includes(p.abilityId))) styles.push(st);
+  }
+  if (team.some((p) => p.moveIds.includes('trickroom'))) styles.push('trickroom');
+  return styles;
+}
+
+/**
+ * 직접 짠 파티를 파티 짜기와 같은 기준으로 평가합니다.
+ * 한 마리씩 빼 보고 무엇을 잃는지(=그 포켓몬의 역할)와, 그 자리를 바꾸면 점수가 오르는 후보를 찾습니다.
+ */
+export function reviewTeam(members: TeamMember[], threats: ThreatInfo[], usageRanking: string[]): TeamReview | undefined {
+  const usageRank = new Map(usageRanking.map((id, i) => [id, i + 1]));
+  const typeWeight = TYPES.map((t) => 1 + 0.12 * threats.slice(0, 12).filter((th) => th.attackTypes.includes(t)).length);
+  const threatWeight = threats.map((t) => 1.2 / Math.sqrt(t.rank));
+  const profile = (s: GeneratedSet) => makeProfile(s, threats, usageRank);
+  const team = members.map((m) => {
+    const role = generateSet(m.speciesId, { itemId: m.itemId, abilityId: m.abilityId, natureId: m.natureId, moveIds: m.moveIds })?.role ?? 'Sample';
+    return profile({ member: m, role, itemPrefs: [] });
+  }).filter((x): x is Profile => !!x);
+  if (team.length < 2) return undefined;
+  const ctx: Ctx = { threats, typeWeight, threatWeight, styles: detectStyles(team), avoid: new Set(), coreCount: team.length };
+  const full = evaluate(team, ctx);
+  const bases = new Set(team.map((p) => p.base.baseSpecies));
+  const pool = makePool(profile, (sp) => bases.has(sp.baseSpecies));
+
+  const reviews = team.map((p, i) => {
+    const others = team.filter((_, k) => k !== i);
+    const without = evaluate(others, ctx);
+    const reasons = describeAdd(others, p, without, full, ctx, usageRank, '빠져도 크게 달라지지 않는 자리');
+    const megas = megaCount(others);
+    const stones = new Set(others.map(megaStoneOf).filter(Boolean));
+    const otherItems = new Set(others.map((q) => q.set.member.itemId).filter(Boolean));
+    const scored = pool
+      .filter((c) => !(c.isMega && (megas >= MAX_MEGA || stones.has(megaStoneOf(c)))) && !(c.isMega && otherItems.has(c.set.member.itemId)))
+      .map((c) => ({ c, gain: evaluate([...others, c], ctx).total - full.total }))
+      .filter((x) => x.gain > 0.5)
+      .sort((a, b) => b.gain - a.gain);
+    const alternatives: MemberReview['alternatives'] = [];
+    const seen = new Set<string>();
+    for (const { c, gain } of scored) {
+      if (seen.has(c.base.id)) continue;
+      seen.add(c.base.id);
+      alternatives.push({ speciesId: c.base.id, ko: c.form.ko, megaStoneId: megaStoneOf(c), gain: Math.round(gain) });
+      if (alternatives.length >= 3) break;
+    }
+    return { reasons, contribution: full.total - without.total, weakest: false, alternatives };
+  });
+  const min = Math.min(...reviews.map((r) => r.contribution));
+  const weakest = reviews.findIndex((r) => r.contribution === min);
+  if (team.length >= 4 && weakest >= 0) reviews[weakest].weakest = true;
+  return { members: reviews, styles: ctx.styles, score: Math.round(full.total) };
 }

@@ -342,3 +342,63 @@ describe('파티 짜기 샘플 핵심', () => {
     expect(r.picks).toHaveLength(6);
   });
 });
+
+import { faceOff } from './damage';
+import { ITEMS as ITEMS_T } from './dex';
+describe('메가 특성 · 등장 특성', () => {
+  const sp = { hp: 2, atk: 32, def: 0, spa: 32, spd: 0, spe: 32 };
+  const chomp = combatant({ speciesId: 'garchomp', natureId: 'jolly', sp: { hp: 32, atk: 32, def: 2, spa: 0, spd: 0, spe: 0 }, moveIds: ['earthquake'] })!;
+  it('아이템 이름 확인', () => {
+    expect(ITEMS_T.charizarditey && ITEMS_T.manectite && ITEMS_T.slowbronite && ITEMS_T.salamencite).toBeTruthy();
+  });
+  it('메가리자몽Y: 가뭄 → 쾌청으로 불꽃 1.5배', () => {
+    const zard = combatant({ speciesId: 'charizard', natureId: 'timid', itemId: 'charizarditey', sp, moveIds: ['flamethrower'] })!;
+    expect(zard.abilityId).toBe('drought');
+    const fo = faceOff(zard, chomp);
+    expect(fo.field.weather).toBe('sun');
+    const sun = calcDamage(fo.a, MOVES.flamethrower, fo.b, fo.field)!;
+    const none = calcDamage(zard, MOVES.flamethrower, chomp, { weather: '' })!;
+    expect(sun.max / none.max).toBeGreaterThan(1.45);
+    expect(faceOff(zard, chomp, { weather: '' }).field.weather).toBe('');
+  });
+  it('메가썬더볼트 위협: 상대 공격 -1, 오기는 +1, 클리어바디는 무효', () => {
+    const mane = combatant({ speciesId: 'manectric', natureId: 'timid', itemId: 'manectite', sp, moveIds: ['thunderbolt'] })!;
+    expect(mane.abilityId).toBe('intimidate');
+    expect(faceOff(mane, chomp).b.boosts.atk).toBe(-1);
+    const defiant = combatant({ ...chomp.member, abilityId: 'defiant' })!;
+    expect(faceOff(mane, defiant).b.boosts.atk).toBe(1);
+    const clear = combatant({ ...chomp.member, abilityId: 'clearbody' })!;
+    expect(faceOff(mane, clear).b.boosts.atk ?? 0).toBe(0);
+    const hurt = calcDamage(faceOff(mane, chomp).b, MOVES.earthquake, mane)!;
+    const full = calcDamage(chomp, MOVES.earthquake, mane)!;
+    expect(hurt.max).toBeLessThan(full.max);
+    expect(faceOff(mane, chomp, { entry: false }).b.boosts.atk).toBeUndefined();
+  });
+  it('메가야도란 조가비갑옷: 급소 무효', () => {
+    const bro = combatant({ speciesId: 'slowbro', natureId: 'bold', itemId: 'slowbronite', sp, moveIds: [] })!;
+    expect(bro.abilityId).toBe('shellarmor');
+    expect(calcDamage(chomp, MOVES.earthquake, bro, { crit: true })!.max).toBe(calcDamage(chomp, MOVES.earthquake, bro)!.max);
+  });
+  it('메가보만다 스카이스킨: 노말 기술이 비행 1.2배 자속', () => {
+    const mence = combatant({ speciesId: 'salamence', natureId: 'adamant', itemId: 'salamencite', sp, moveIds: ['doubleedge'] })!;
+    expect(mence.abilityId).toBe('aerilate');
+    const d = calcDamage(mence, MOVES.doubleedge, chomp)!;
+    expect(d.type).toBe('Flying');
+  });
+});
+
+import { reviewTeam } from './builder';
+describe('직접 짠 파티 평가', () => {
+  it('포켓몬별 역할과 교체 후보를 낸다', () => {
+    const threats = USAGE_MD.ranking.slice(0, 20).map((id, i) => threatInfo(id, i + 1)).filter((x): x is ThreatInfo => !!x);
+    const team = ['garchomp', 'primarina', 'corviknight', 'charizard', 'rotomwash', 'zangoose']
+      .map((id) => generateSet(id)?.member).filter((m): m is NonNullable<typeof m> => !!m);
+    const t0 = Date.now();
+    const r = reviewTeam(team, threats, USAGE_MD.ranking)!;
+    expect(Date.now() - t0).toBeLessThan(3000);
+    expect(r.members).toHaveLength(team.length);
+    expect(r.members.every((m) => m.reasons.length > 0)).toBe(true);
+    expect(r.members.filter((m) => m.weakest)).toHaveLength(1);
+    for (const m of r.members) for (const a of m.alternatives) expect(a.gain).toBeGreaterThan(0);
+  });
+});

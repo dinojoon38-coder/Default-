@@ -3,7 +3,7 @@ import { ABILITIES, MOVES, SPECIES, TYPE_KO } from '../lib/dex';
 import { PINCH_ABILITIES, STATUS_ABILITIES, defaultCondition } from '../lib/samples';
 import { STATUS_KO, type CombatState, type Status } from '../lib/damage';
 import type { ThreatInfo } from '../lib/analysis';
-import { BULK_DIVISOR, bestHit, bulk, calcDamage, combatant, firepower, movePower } from '../lib/damage';
+import { BULK_DIVISOR, bestHit, bulk, calcDamage, combatant, faceOff, firepower, movePower, TERRAIN_SETTERS, WEATHER_SETTERS, type Field } from '../lib/damage';
 import { fmt, pctRange, rollsTitle } from '../lib/format';
 import type { TeamMember } from '../lib/team';
 
@@ -35,6 +35,8 @@ export function MemberDetail({ member, threats, count = 3, open }: Props) {
     .map((t) => ({ t, c: combatant(t.member!, defaultCondition(t.member!, combatant(t.member!)?.abilityId)) }))
     .filter((x): x is { t: ThreatInfo; c: NonNullable<ReturnType<typeof combatant>> } => !!x.c);
   const b = bulk(me);
+  // 날씨·필드를 부르는 특성이면 결정력에도 반영
+  const ownField: Field = { weather: WEATHER_SETTERS[me.abilityId ?? ''], terrain: TERRAIN_SETTERS[me.abilityId ?? ''] };
   const attacks = member.moveIds.map((id) => MOVES[id]).filter((m) => m && m.category !== 'Status');
 
   return (
@@ -74,10 +76,11 @@ export function MemberDetail({ member, threats, count = 3, open }: Props) {
           <thead><tr><th>상대의 가장 아픈 공격</th><th className="num">받는 피해</th><th>판정</th></tr></thead>
           <tbody>
             {foes.map(({ t, c }) => {
-              const hit = bestHit(c, t.member!.moveIds, me);
+              const fo = faceOff(me, c);
+              const hit = bestHit(fo.b, t.member!.moveIds, fo.a, fo.field);
               return (
                 <tr key={t.id}>
-                  <td>{t.rank}위 {t.species.ko}<br /><span className="muted small">{hit ? hit.move.ko : '-'}</span></td>
+                  <td>{t.rank}위 {t.species.ko}<br /><span className="muted small">{hit ? hit.move.ko : '-'}</span>{fo.notes.map((n) => <span key={n} className="muted small"><br />{n}</span>)}</td>
                   <td className="num" title={hit ? rollsTitle(hit) : undefined}>{hit ? pctRange(hit) : '-'}</td>
                   <td>{hit?.ko ?? '-'}</td>
                 </tr>
@@ -105,9 +108,10 @@ export function MemberDetail({ member, threats, count = 3, open }: Props) {
                 <tr key={m.id}>
                   <td>{m.ko}<br /><span className="muted small">{TYPE_KO[m.type]}·{m.category === 'Physical' ? '물리' : '특수'}</span></td>
                   <td className="num">{movePower(m, me) || '-'}{m.id === 'facade' && me.status && me.status !== 'slp' ? '×2' : ''}</td>
-                  <td className="num">{firepower(me, m) ? fmt(firepower(me, m)) : '-'}</td>
+                  <td className="num">{firepower(me, m, ownField) ? fmt(firepower(me, m, ownField)) : '-'}</td>
                   {foes.map(({ t, c }) => {
-                    const d = calcDamage(me, m, c);
+                    const fo = faceOff(me, c);
+                    const d = calcDamage(fo.a, m, fo.b, fo.field);
                     return (
                       <td key={t.id} className={`num ${d && d.koN === 1 ? 'ko' : ''}`} title={d ? rollsTitle(d) : undefined}>
                         {d ? (d.max === 0 ? '무효' : <>{pctRange(d)}<br /><span className="muted small">{d.ko}</span></>) : '-'}

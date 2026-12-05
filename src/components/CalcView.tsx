@@ -3,7 +3,7 @@ import { ABILITIES, MOVES, NATURES, SPECIES, STAT_KO, TYPE_KO, type Move } from 
 import { spForKO, spToSurvive, type DefenseNeed, type OffenseNeed } from '../lib/spcalc';
 import type { ThreatInfo } from '../lib/analysis';
 import {
-  BULK_DIVISOR, STATUS_KO, TERRAIN_KO, WEATHER_KO, boostStat, bulk, calcDamage, combatant, effectiveSpeed, firepower, movePower,
+  BULK_DIVISOR, STATUS_KO, faceOff, TERRAIN_KO, WEATHER_KO, boostStat, bulk, calcDamage, combatant, effectiveSpeed, firepower, movePower,
   type BoostStat, type CombatState, type Combatant, type DamageResult, type Field, type Status, type Terrain, type Weather,
 } from '../lib/damage';
 import type { TeamMember } from '../lib/team';
@@ -232,6 +232,7 @@ export function CalcView({ team, threats, samples, onSave, onChange }: Props) {
 
   const ca = a ? combatant(a, sa) : undefined;
   const cb = b ? combatant(b, sb) : undefined;
+  const fo = ca && cb ? faceOff(ca, cb, field) : undefined;
 
   const swap = () => { setA(b); setB(a); setSa(sb); setSb(sa); };
 
@@ -245,18 +246,22 @@ export function CalcView({ team, threats, samples, onSave, onChange }: Props) {
         </p>
         <div className="field-bar">
           <label>날씨
-            <select value={field.weather ?? ''} onChange={(e) => setField({ ...field, weather: e.target.value as Weather })}>
+            <select value={field.weather ?? 'auto'} onChange={(e) => setField({ ...field, weather: e.target.value === 'auto' ? undefined : e.target.value as Weather })}>
+              <option value="auto">자동 (특성)</option>
               {(Object.keys(WEATHER_KO) as Weather[]).map((w) => <option key={w} value={w}>{WEATHER_KO[w]}</option>)}
             </select>
           </label>
           <label>필드
-            <select value={field.terrain ?? ''} onChange={(e) => setField({ ...field, terrain: e.target.value as Terrain })}>
+            <select value={field.terrain ?? 'auto'} onChange={(e) => setField({ ...field, terrain: e.target.value === 'auto' ? undefined : e.target.value as Terrain })}>
+              <option value="auto">자동 (특성)</option>
               {(Object.keys(TERRAIN_KO) as Terrain[]).map((t) => <option key={t} value={t}>{TERRAIN_KO[t]}</option>)}
             </select>
           </label>
           <label className="check"><input type="checkbox" checked={!!field.crit} onChange={(e) => setField({ ...field, crit: e.target.checked })} /> 급소</label>
+          <label className="check"><input type="checkbox" checked={field.entry !== false} onChange={(e) => setField({ ...field, entry: e.target.checked })} /> 등장 특성 반영 (위협·날씨·필드)</label>
           <button className="chip" onClick={swap}>A ⇄ B 바꾸기</button>
         </div>
+        {fo && fo.notes.length > 0 && <p className="muted small">자동 반영: {fo.notes.join(' · ')}</p>}
       </section>
 
       <section className="calc-grid">
@@ -266,8 +271,8 @@ export function CalcView({ team, threats, samples, onSave, onChange }: Props) {
 
       {ca && cb && (
         <section className="calc-grid">
-          <Results att={ca} def={cb} field={field} />
-          <Results att={cb} def={ca} field={field} />
+          <Results att={fo!.a} def={fo!.b} field={fo!.field} />
+          <Results att={fo!.b} def={fo!.a} field={fo!.field} />
         </section>
       )}
       <section>

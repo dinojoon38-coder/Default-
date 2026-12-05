@@ -15,6 +15,7 @@ export function stateOf(c: Combatant): CombatState {
     reflect: c.reflect,
     lightScreen: c.lightScreen,
     auroraVeil: c.auroraVeil,
+    abilityOff: c.abilityId === '',
   };
 }
 
