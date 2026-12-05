@@ -291,3 +291,44 @@ table.mini th, table.mini td { white-space: nowrap; vertical-align: top; }
 .sample-tools { display: flex; flex-direction: column; gap: 6px; border-top: 1px dashed var(--line); padding-top: 8px; }
 .sample-tools label.check { display: flex; align-items: center; gap: 6px; font-size: 0.88rem; min-height: 36px; }
 .sample-tools .buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* SP 역산 */
+.sp-need summary { cursor: pointer; font-size: 0.82rem; color: var(--red-ink); min-height: 32px; display: flex; align-items: center; font-weight: 600; }
+.sp-need-body { background: var(--soft); border-radius: 8px; padding: 6px 10px; }
+.sp-need-body ul { margin: 2px 0 6px; padding-left: 18px; }
+.sp-need-body p { margin: 4px 0 0; }
+.warn-text { color: var(--danger); }
+
+/* 선출 추천 */
+.opp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.opp-slot { display: flex; flex-direction: column; gap: 4px; position: relative; padding-left: 32px; }
+.opp-slot .slot { position: absolute; left: 0; top: 8px; }
+.chip.on { background: color-mix(in srgb, var(--red) 14%, var(--panel)); border-color: var(--red); }
+.pick-names { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; font-weight: 700; }
+.pick-names span { background: var(--soft); border-radius: 8px; padding: 2px 8px; }
+.pick-names .lead { background: color-mix(in srgb, var(--red) 16%, var(--panel)); color: var(--red-ink); }
+.reasons li.bad { color: var(--danger); }
+table.duel td { text-align: center; white-space: nowrap; font-size: 0.82rem; }
+table.duel th { white-space: nowrap; }
+table.duel td.s-good { background: color-mix(in srgb, var(--good) 28%, transparent); }
+table.duel td.s-ok { background: color-mix(in srgb, var(--good) 12%, transparent); }
+table.duel td.s-meh { background: color-mix(in srgb, var(--warn) 14%, transparent); }
+table.duel td.s-bad { background: color-mix(in srgb, var(--danger) 22%, transparent); }
+
+/* 스피드 라인 */
+.speed-tiers { display: flex; flex-direction: column; gap: 10px; }
+.speed-line { display: flex; flex-direction: column; gap: 2px; max-height: 560px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 6px; }
+.sl-row { display: grid; grid-template-columns: 44px minmax(0, 1.3fr) minmax(0, 1fr) 1fr; gap: 8px; align-items: center; font-size: 0.86rem; padding: 3px 6px; border-radius: 6px; }
+.sl-row.mine { background: color-mix(in srgb, var(--red) 12%, var(--panel)); font-weight: 700; }
+.sl-row.mine .bar > div { background: var(--red-ink); }
+.sl-row:not(.mine) .bar > div { background: color-mix(in srgb, var(--muted) 60%, transparent); }
+.sl-speed { text-align: right; }
+.sl-tier { color: var(--muted); font-size: 0.8rem; }
+.sl-row.mine .sl-tier { color: var(--red-ink); }
+.tie { color: var(--warn); font-weight: 700; }
+@media (max-width: 600px) {
+  .opp-grid { grid-template-columns: 1fr 1fr; }
+  .sl-row { grid-template-columns: 40px minmax(0, 1.4fr) minmax(0, 1fr); }
+  .sl-row .bar { display: none; }
+}
+.speed-tiers td.wrap { white-space: normal; min-width: 220px; }

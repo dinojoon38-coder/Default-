@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { MOVES, SPECIES, STAT_KO, TYPE_KO } from '../lib/dex';
+import { MOVES, NATURES, SPECIES, STAT_KO, TYPE_KO, type Move } from '../lib/dex';
+import { spForKO, spToSurvive, type DefenseNeed, type OffenseNeed } from '../lib/spcalc';
 import type { ThreatInfo } from '../lib/analysis';
 import {
   BULK_DIVISOR, STATUS_KO, TERRAIN_KO, WEATHER_KO, boostStat, bulk, calcDamage, combatant, effectiveSpeed, firepower, movePower,
@@ -113,10 +114,69 @@ function Results({ att, def, field }: { att: Combatant; def: Combatant; field: F
             <span className="muted small">{TYPE_KO[d?.type ?? m.type]}·{m.category === 'Physical' ? '물리' : '특수'} · 위력 {movePower(m, att) || '-'} · 결정력 {fmt(firepower(att, m, field))}</span>
           </div>
           {d ? <DamageLine d={d} /> : <p className="muted small">이 기술은 계산하지 않습니다 (일격필살·받은 데미지 반사 등).</p>}
+          {d && d.max > 0 && <SpNeedPanel att={att} def={def} m={m} field={field} koN={d.koN} />}
         </div>
       ))}
     </div>
   );
+}
+
+/** 필요 SP 역산 (열 때만 계산) */
+function SpNeedPanel({ att, def, m, field, koN }: { att: Combatant; def: Combatant; m: Move; field: Field; koN: number }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="sp-need" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary>필요 SP 계산</summary>
+      {open && <SpNeedBody att={att} def={def} m={m} field={field} koN={koN} />}
+    </details>
+  );
+}
+
+function SpNeedBody({ att, def, m, field, koN }: { att: Combatant; def: Combatant; m: Move; field: Field; koN: number }) {
+  const goals = [1, 2, 3].filter((n) => n <= Math.max(2, koN));
+  const off = goals.map((n) => spForKO(att, m, def, field, n)).filter((x): x is OffenseNeed => !!x);
+  const dfn = [1, 2].map((n) => spToSurvive(def, m, att, field, n)).filter((x): x is DefenseNeed => !!x);
+  const cur = att.member.sp;
+  return (
+    <div className="sp-need-body">
+      <p className="small"><strong>{att.form.ko}</strong> 공격 쪽 (지금 {STAT_KO[off[0]?.stat ?? 'atk']} SP {off[0] ? cur[off[0].stat] : '-'})</p>
+      {off.length === 0 && <p className="muted small">상대 능력치나 고정 데미지를 쓰는 기술이라 SP로 바뀌지 않습니다.</p>}
+      <ul className="small">
+        {offLines(off).map((line, k) => <li key={k}>{line}</li>)}
+      </ul>
+      <p className="small"><strong>{def.form.ko}</strong> 방어 쪽 (지금 HP SP {def.member.sp.hp} · {STAT_KO[dfn[0]?.stat ?? 'def']} SP {dfn[0] ? def.member.sp[dfn[0].stat] : '-'})</p>
+      <ul className="small">
+        {dfn.map((d) => (
+          <li key={d.n}>
+            {d.n}번 맞고 확정으로 버티기: {d.total === null
+              ? 'HP·방어 SP를 어떻게 나눠도 불가'
+              : d.total === 0
+                ? 'SP 없이도 버팀'
+                : <><strong>HP {d.hp} + {STAT_KO[d.stat]} {d.def}</strong> (합 {d.total}){d.already ? ' · 지금 SP로도 버팀' : ''}{!d.fits && <span className="warn-text"> · 다른 SP를 줄여야 함</span>}</>}
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">현재 성격·도구·랭크·날씨 그대로, 16단계 난수 모두에서 성립하는 최소값입니다. 버티기는 HP와 방어 SP의 합이 가장 작은 조합입니다.</p>
+    </div>
+  );
+}
+
+/** 공격 쪽 결과를 짧게: 불가한 목표는 한 줄로 묶음 */
+function offLines(off: OffenseNeed[]): React.ReactNode[] {
+  const lines: React.ReactNode[] = [];
+  const impossible = off.filter((o) => o.sp === null);
+  if (impossible.length) {
+    const o = impossible[impossible.length - 1];
+    lines.push(<>확정 {impossible.map((x) => x.n).join('·')}타: SP 32로도 불가{o.boostedNature && o.boostedSp !== null && o.boostedSp !== undefined
+      ? <> · {NATURES[o.boostedNature].ko} 성격이면 확정 {o.n}타에 {STAT_KO[o.stat]} SP {o.boostedSp}</>
+      : null}</>);
+  }
+  const possible = off.filter((o) => o.sp !== null);
+  for (const o of possible) {
+    lines.push(<>확정 {o.n}타: {o.sp === 0 ? 'SP 없이도 가능' : <><strong>{STAT_KO[o.stat]} SP {o.sp}</strong> 이상</>}{!o.fits && <span className="warn-text"> · 다른 SP를 줄여야 함</span>}</>);
+    if (o.sp === 0) break; // 그 이상 타수는 당연히 가능
+  }
+  return lines;
 }
 
 function DamageLine({ d }: { d: DamageResult }) {

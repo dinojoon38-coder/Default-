@@ -651,7 +651,7 @@ export function calcDamage(att: Combatant, m: Move, def: Combatant, field: Field
   let ko: string;
   if (HALF_HP.has(m.id)) ko = '남은 HP의 절반';
   else if (!koN) ko = '10타 이상';
-  else if (koChance >= 0.99995) ko = `확정 ${koN}타`;
+  else if (koChance >= SURE) ko = `확정 ${koN}타`;
   else ko = `난수 ${koN}타 (${formatPct(koChance)})`;
 
   const dab = defenderAbility(att, m, def);
@@ -667,7 +667,30 @@ export function calcDamage(att: Combatant, m: Move, def: Combatant, field: Field
   };
 }
 
-function formatPct(p: number) {
+/**
+ * n번 사용해서 쓰러뜨릴 확률 [1회, 2회, …, maxN회]. 계산하지 않는 기술은 undefined.
+ */
+export function koChances(att: Combatant, m: Move, def: Combatant, field: Field = {}, maxN = 4): number[] | undefined {
+  if (m.category === 'Status' || OHKO.has(m.id) || UNSUPPORTED.has(m.id) || HALF_HP.has(m.id)) return undefined;
+  const info = moveInfo(att, m, def, field);
+  if (!info) return undefined;
+  if (info.basePowers[0] === 0 && m.damage === undefined) return undefined;
+  const hp = def.curHp;
+  const first = perUseDistribution(info, att, def, field, true, hp);
+  if (first.eff === 0) return Array(maxN).fill(0);
+  const later = maxN > 1 ? perUseDistribution(info, att, def, field, false, hp).dist : new Map<number, number>();
+  const out: number[] = [];
+  let total = first.dist;
+  for (let n = 1; n <= maxN; n++) {
+    if (n > 1) total = convolve(total, later, hp);
+    out.push(koProb(total, hp));
+  }
+  return out;
+}
+
+export const SURE = 0.99995;
+
+export function formatPct(p: number) {
   const v = p * 100;
   return `${v >= 10 ? v.toFixed(1) : v.toFixed(2).replace(/0$/, '')}%`;
 }

@@ -248,3 +248,58 @@ describe('독폭주·샘플', () => {
     expect(sampleFor([{ ...s, asThreat: false }], 'garchomp')).toBeUndefined();
   });
 });
+
+import { spForKO, spToSurvive } from './spcalc';
+import { koChances } from './damage';
+import { recommendSelection } from './selection';
+import { speedTiers, speedSummary } from './speedtiers';
+
+describe('SP 역산', () => {
+  const chomp = { speciesId: 'garchomp', natureId: 'jolly', sp: { hp: 2, atk: 32, def: 0, spa: 0, spd: 0, spe: 32 }, moveIds: ['earthquake'] };
+  const tran = { speciesId: 'heatran', natureId: 'modest', abilityId: 'flashfire', sp: { hp: 0, atk: 0, def: 0, spa: 32, spd: 2, spe: 32 }, moveIds: [] };
+  it('찾은 SP가 정확히 경계값이다', () => {
+    const a = combatant(chomp)!;
+    const d = combatant({ ...tran, speciesId: 'corviknight', natureId: 'impish', sp: { hp: 32, atk: 0, def: 32, spa: 0, spd: 2, spe: 0 } })!;
+    const need = spForKO(a, MOVES.closecombat, d, {}, 2)!;
+    expect(need).toBeDefined();
+    if (need.sp !== null && need.sp > 0) {
+      const at = combatant({ ...chomp, sp: { ...chomp.sp, atk: need.sp } })!;
+      const below = combatant({ ...chomp, sp: { ...chomp.sp, atk: need.sp - 1 } })!;
+      expect(koChances(at, MOVES.closecombat, d, {}, 2)![1]).toBeGreaterThanOrEqual(0.99995);
+      expect(koChances(below, MOVES.closecombat, d, {}, 2)![1]).toBeLessThan(0.99995);
+    }
+  });
+  it('버티기 SP 조합은 실제로 버틴다', () => {
+    const a = combatant(chomp)!;
+    const d = combatant({ ...tran, speciesId: 'primarina', natureId: 'bold', sp: { hp: 0, atk: 0, def: 0, spa: 32, spd: 2, spe: 0 } })!;
+    const need = spToSurvive(d, MOVES.earthquake, a, {}, 1)!;
+    expect(need.total).not.toBeNull();
+    const ok = combatant({ ...d.member, sp: { ...d.member.sp, hp: need.hp!, def: need.def! } })!;
+    expect(koChances(a, MOVES.earthquake, ok, {}, 1)![0]).toBe(0);
+  });
+});
+
+describe('선출 추천 · 스피드 라인', () => {
+  const set = (id: string) => generateSet(id, { mega: true })!.member;
+  it('3마리와 선봉을 고르고, 대면표가 6×6', () => {
+    const mine = ['garchomp', 'primarina', 'corviknight', 'heatran', 'rillaboom', 'latios'].map(set);
+    const opp = ['golisopod', 'salamence', 'hippowdon', 'mimikyu', 'gliscor', 'dragonite'].map(set);
+    const r = recommendSelection(mine, opp);
+    expect(r.matrix.length).toBe(6);
+    expect(r.matrix[0].length).toBe(6);
+    expect(r.picks.length).toBe(3);
+    for (const p of r.picks) {
+      expect(new Set(p.members).size).toBe(3);
+      expect(p.members).toContain(p.lead);
+    }
+    expect(r.picks[0].score).toBeGreaterThanOrEqual(r.picks[1].score);
+  });
+  it('스피드 라인은 빠른 순서', () => {
+    const mine = [set('garchomp'), set('heatran')];
+    const rows = speedTiers(mine, threats, { top: 10, scarf: true, boost: true });
+    for (let i = 1; i < rows.length; i++) expect(rows[i - 1].speed).toBeGreaterThanOrEqual(rows[i].speed);
+    expect(rows.filter((r) => r.mine).length).toBe(4);
+    const s = speedSummary(mine, threats, 10);
+    expect(s[0].faster + s[0].tie + s[0].slower.length).toBeGreaterThan(0);
+  });
+});

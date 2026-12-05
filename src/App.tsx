@@ -10,11 +10,13 @@ import { BuilderView } from './components/BuilderView';
 import { AnalysisView } from './components/AnalysisView';
 import { MetaView } from './components/MetaView';
 import { CalcView } from './components/CalcView';
+import { SelectionView } from './components/SelectionView';
 
-type Tab = 'build' | 'analyze' | 'calc' | 'meta';
+type Tab = 'build' | 'analyze' | 'select' | 'calc' | 'meta';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'build', label: '파티 자동 구성' },
   { id: 'analyze', label: '분석·피드백' },
+  { id: 'select', label: '선출 추천' },
   { id: 'calc', label: '데미지 계산' },
   { id: 'meta', label: '환경 분석' },
 ];
@@ -89,6 +91,7 @@ export default function App() {
           />
         )}
         {tab === 'analyze' && <AnalysisView team={team} setTeam={setTeam} threats={threats} {...sampleActions} />}
+        {tab === 'select' && <SelectionView team={members} threats={threats} samples={samples} />}
         {tab === 'calc' && <CalcView team={members} threats={threats} {...sampleActions} />}
         {tab === 'meta' && (
           <MetaView

@@ -7,7 +7,8 @@ import { MemberDetail } from './MemberDetail';
 import { SPECIES } from '../lib/dex';
 import { SampleChips, SampleManager, type SampleProps } from './SampleManager';
 import { cloneMember } from '../lib/samples';
-import { CoverageGrid, DefenseTable, FeedbackList, IssueList, MatchupTable, SpeedList } from './Panels';
+import { CoverageGrid, DefenseTable, FeedbackList, IssueList, MatchupTable } from './Panels';
+import { SpeedTiers } from './SpeedTiers';
 
 interface Props extends SampleProps {
   team: (TeamMember | undefined)[];
@@ -111,8 +112,8 @@ export function AnalysisView({ team, setTeam, threats, samples, onSave, onChange
             </div>
           </section>
           <section>
-            <h2>스피드 (레벨 50 실수치)</h2>
-            <SpeedList entries={analysis.speed} />
+            <h2>스피드 라인</h2>
+            <SpeedTiers team={members} threats={threats} />
           </section>
           <section>
             <h2>사용률 상위권 매치업</h2>
