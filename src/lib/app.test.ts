@@ -252,7 +252,7 @@ describe('독폭주·샘플', () => {
 import { spForKO, spToSurvive } from './spcalc';
 import { koChances } from './damage';
 import { recommendSelection } from './selection';
-import { speedTiers, speedSummary } from './speedtiers';
+import { speedProfile, fastestOf, neutralOf } from './speedtiers';
 
 describe('SP 역산', () => {
   const chomp = { speciesId: 'garchomp', natureId: 'jolly', sp: { hp: 2, atk: 32, def: 0, spa: 0, spd: 0, spe: 32 }, moveIds: ['earthquake'] };
@@ -294,12 +294,28 @@ describe('선출 추천 · 스피드 라인', () => {
     }
     expect(r.picks[0].score).toBeGreaterThanOrEqual(r.picks[1].score);
   });
-  it('스피드 라인은 빠른 순서', () => {
-    const mine = [set('garchomp'), set('heatran')];
-    const rows = speedTiers(mine, threats, { top: 10, scarf: true, boost: true });
-    for (let i = 1; i < rows.length; i++) expect(rows[i - 1].speed).toBeGreaterThanOrEqual(rows[i].speed);
-    expect(rows.filter((r) => r.mine).length).toBe(4);
-    const s = speedSummary(mine, threats, 10);
-    expect(s[0].faster + s[0].tie + s[0].slower.length).toBeGreaterThan(0);
+  it('스피드: 같은 최속·준속 종족값과 추월 범위', () => {
+    // 한카리아스 명랑 SP 32: ⌊(102+52)×1.1⌋ = 169 = 최속 102족 = 준속 117족
+    const p = speedProfile({ speciesId: 'garchomp', natureId: 'jolly', sp: { hp: 2, atk: 32, def: 0, spa: 0, spd: 0, spe: 32 }, moveIds: [] }, ['garchomp'])!;
+    expect(p.speed).toBe(169);
+    expect(p.same.fastest?.base).toBe(102);
+    expect(p.same.fastest?.mons.some((m) => m.id === 'garchomp' && m.rank === 1)).toBe(true);
+    expect(p.same.neutral?.base).toBe(117);
+    expect(fastestOf(p.beatFastest)).toBeLessThan(169);
+    expect(fastestOf(p.beatFastest + 1)).toBeGreaterThanOrEqual(169);
+    expect(neutralOf(p.beatNeutral)).toBeLessThan(169);
+    expect(p.ladder.find((r) => r.mine)?.speed).toBe(169);
+    expect(p.withScarf?.speed).toBe(253);
+  });
+});
+
+describe('느린 포켓몬 스피드', () => {
+  it('무보정 무투자·최저속·트릭룸 비교', () => {
+    // 아머까오 무보정 SP 0: 67+20 = 87 = 무보정 무투자 67족
+    const p = speedProfile({ speciesId: 'corviknight', natureId: 'impish', sp: { hp: 32, atk: 0, def: 32, spa: 0, spd: 2, spe: 0 }, moveIds: [] }, [])!;
+    expect(p.speed).toBe(87);
+    expect(p.slow).toBe(true);
+    expect(p.same.zero?.base).toBe(67);
+    expect(p.trickRoomFrom).toBeGreaterThan(0);
   });
 });
