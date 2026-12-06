@@ -469,3 +469,19 @@ describe('피드백 수정 요청', () => {
     expect(ids).not.toContain('zangoose');
   });
 });
+
+import { explainPick } from './selection';
+describe('선출 추천 이유', () => {
+  it('역할·선봉·상대별 대응·뺀 포켓몬 설명', () => {
+    const mine = ['garchomp', 'primarina', 'corviknight', 'charizard', 'zangoose', 'kingambit'].map((id) => generateSet(id)!.member);
+    const opps = USAGE_MD.ranking.slice(0, 6).map((id) => generateSet(id, { mega: true })!.member);
+    const r = recommendSelection(mine, opps);
+    const ex = explainPick(r.picks[0], r.matrix, mine.map((m) => m.speciesId), opps.map((m) => m.speciesId));
+    expect(ex.roles).toHaveLength(3);
+    expect(ex.answers).toHaveLength(6);
+    expect(ex.answers.every((a) => a.detail.includes('스피드') || a.detail.includes('선공기'))).toBe(true);
+    expect(ex.excluded).toHaveLength(3);
+    expect(ex.lead.text).toContain('유리');
+    expect(ex.summary).toContain('평균');
+  });
+});

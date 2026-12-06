@@ -3,7 +3,7 @@ import { SPECIES } from '../lib/dex';
 import type { ThreatInfo } from '../lib/analysis';
 import { generateSet } from '../lib/sets';
 import { sampleFor, type Sample } from '../lib/samples';
-import { recommendSelection, type Duel } from '../lib/selection';
+import { duelSentence, explainPick, recommendSelection, verdictOf, type Duel, type Pick3, type SelectionResult } from '../lib/selection';
 import { load, save } from '../lib/storage';
 import { battleForm, type TeamMember } from '../lib/team';
 import { pctRange } from '../lib/format';
@@ -54,6 +54,8 @@ export function SelectionView({ team, threats, samples }: Props) {
     [team, oppList],
   );
 
+  const [cell, setCell] = useState<[number, number] | undefined>();
+
   const addOpp = (id: string) => {
     if (oppIds.includes(id)) return;
     const i = oppIds.findIndex((x) => !x);
@@ -93,27 +95,13 @@ export function SelectionView({ team, threats, samples }: Props) {
         <>
           <section>
             <h2>추천 선출</h2>
-            <div className="cards">
+            <p className="muted small">
+              내 6마리 중 3마리 조합을 모두 따져, 상대 6마리 각각에 가장 잘 맞서는 내 포켓몬의 대면 점수(압승 +2 ~ 매우 불리 -2)가 높고,
+              가장 나쁜 대면도 덜 나쁘고, 셋이 상대를 고르게 나눠 맡는 조합을 골랐습니다.
+            </p>
+            <div className="pick-list">
               {result.picks.map((p, k) => (
-                <div key={p.members.join()} className="card pick">
-                  <div className="card-head">
-                    <strong>추천 {k + 1}</strong>
-                    <span className="muted small">점수 {p.score.toFixed(2)}</span>
-                  </div>
-                  <p className="pick-names">
-                    {p.members.map((i) => (
-                      <span key={i} className={i === p.lead ? 'lead' : ''}>{nameOf(team[i])}{i === p.lead && ' (선봉)'}</span>
-                    ))}
-                  </p>
-                  <ul className="reasons">
-                    {p.answers.map((a) => (
-                      <li key={a.opp} className={a.score < 0 ? 'bad' : ''}>
-                        {nameOf(oppList[a.opp].member)} → {nameOf(team[a.me])} <span className="muted small">({result.matrix[a.me][a.opp].text})</span>
-                      </li>
-                    ))}
-                  </ul>
-                  {p.notes.map((n) => <p key={n} className="muted small">{n}</p>)}
-                </div>
+                <PickCard key={p.members.join()} rank={k} pick={p} result={result} team={team} opps={oppList.map((x) => x.member)} />
               ))}
             </div>
           </section>
@@ -122,7 +110,7 @@ export function SelectionView({ team, threats, samples }: Props) {
             <h2>대면표</h2>
             <p className="muted small">
               칸의 글자는 「내가 쓰러뜨리는 타수 / 상대가 나를 쓰러뜨리는 타수 · 행동 순서」입니다. 확1 = 확정 1타, 난2 = 난수 2타.
-              칸에 마우스를 올리면(휴대폰은 길게 누르면) 기술과 피해 %가 보입니다.
+              칸을 누르면 표 아래에 기술·피해 %·스피드 비교가 나옵니다.
             </p>
             <div className="scroll">
               <table className="grid duel">
@@ -137,17 +125,86 @@ export function SelectionView({ team, threats, samples }: Props) {
                     <tr key={i}>
                       <th>{nameOf(m)}</th>
                       {result.matrix[i].map((d, j) => (
-                        <td key={j} className={cellClass(d)} title={duelTitle(d)}>{d.text}</td>
+                        <td
+                          key={j}
+                          className={`${cellClass(d)} ${cell && cell[0] === i && cell[1] === j ? 'picked' : ''}`}
+                          title={duelTitle(d)}
+                          onClick={() => setCell([i, j])}
+                        >{d.text}</td>
                       ))}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+            {cell && result.matrix[cell[0]]?.[cell[1]] && oppList[cell[1]] && (
+              <div className="duel-detail">
+                <strong>{nameOf(team[cell[0]])} vs {nameOf(oppList[cell[1]].member)}</strong>
+                <span className={`verdict ${cellClass(result.matrix[cell[0]][cell[1]])}`}>{verdictOf(result.matrix[cell[0]][cell[1]].score)}</span>
+                <p className="small">{duelSentence(result.matrix[cell[0]][cell[1]], nameOf(team[cell[0]]), nameOf(oppList[cell[1]].member))}</p>
+                {(result.matrix[cell[0]][cell[1]].notes ?? []).length > 0 && <p className="muted small">자동 반영: {result.matrix[cell[0]][cell[1]].notes!.join(' · ')}</p>}
+              </div>
+            )}
             <p className="muted small">반영하지 않는 것: 교체, 랭크업·상태 이상 기술, 스텔스록 같은 설치 데미지, 회복. 실제 선출은 상대의 선출 경향과 함께 판단하세요.</p>
           </section>
         </>
       )}
+    </div>
+  );
+}
+
+function PickCard({ rank, pick, result, team, opps }: { rank: number; pick: Pick3; result: SelectionResult; team: TeamMember[]; opps: TeamMember[] }) {
+  const mine = team.map(nameOf);
+  const oppNames = opps.map(nameOf);
+  const ex = explainPick(pick, result.matrix, mine, oppNames);
+  return (
+    <div className={`card pick ${rank === 0 ? 'best' : ''}`}>
+      <div className="card-head">
+        <strong>추천 {rank + 1}</strong>
+        <span className="muted small">점수 {pick.score.toFixed(2)}</span>
+      </div>
+      <p className="pick-names">
+        {pick.members.map((i) => (
+          <span key={i} className={i === pick.lead ? 'lead' : ''}>{mine[i]}{i === pick.lead && ' (선봉)'}</span>
+        ))}
+      </p>
+      <p className="muted small">{ex.summary}</p>
+      <details open={rank === 0}>
+        <summary>왜 이 3마리인가요?</summary>
+        <h4>역할 분담</h4>
+        <ul className="reasons">
+          {ex.roles.map((r) => <li key={r.me}><strong>{mine[r.me]}</strong>: {r.text}</li>)}
+        </ul>
+        <h4>선봉: {mine[pick.lead]}</h4>
+        <p className="small">{ex.lead.text}</p>
+        <h4>상대별 대응</h4>
+        <ul className="answers">
+          {ex.answers.map((a) => (
+            <li key={a.opp} className={a.score < 0 ? 'bad' : ''}>
+              <div className="ans-head">
+                <span>{oppNames[a.opp]} → <strong>{mine[a.me]}</strong></span>
+                <span className={`verdict ${a.score >= 1 ? 's-good' : a.score > 0 ? 's-ok' : a.score > -1 ? 's-meh' : 's-bad'}`}>{a.verdict}</span>
+              </div>
+              <p className="small">{a.detail}</p>
+              {a.backup !== undefined && <p className="muted small">보조: {mine[a.backup]}도 유리 ({result.matrix[a.backup][a.opp].text})</p>}
+              {a.notes.length > 0 && <p className="muted small">자동 반영: {a.notes.join(' · ')}</p>}
+            </li>
+          ))}
+        </ul>
+        {ex.risks.length > 0 && (
+          <>
+            <h4>조심할 상대</h4>
+            <ul className="reasons">{ex.risks.map((r) => <li key={r} className="bad">{r}</li>)}</ul>
+          </>
+        )}
+        {pick.notes.filter((n) => !n.startsWith('확실한 답이 없는')).map((n) => <p key={n} className="muted small">{n}</p>)}
+        {ex.excluded.length > 0 && (
+          <>
+            <h4>뺀 포켓몬</h4>
+            <ul className="reasons">{ex.excluded.map((e) => <li key={e.me}><strong>{mine[e.me]}</strong>: {e.text}</li>)}</ul>
+          </>
+        )}
+      </details>
     </div>
   );
 }

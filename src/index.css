@@ -366,3 +366,21 @@ button.link { border: 0; background: none; padding: 0; color: var(--red-ink); cu
 .revise .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
 .note .chip.fix { display: inline-flex; margin: 6px 0 0 8px; font-size: 0.8rem; min-height: 30px; }
 .badge.new { color: var(--good); border-color: var(--good); }
+.pick-list { display: grid; gap: 12px; }
+.card.pick.best { border-color: var(--red); }
+.card.pick h4 { margin: 12px 0 4px; font-size: 0.92rem; }
+.card.pick details > summary { cursor: pointer; font-weight: 700; color: var(--red-ink); min-height: 36px; display: flex; align-items: center; }
+.answers { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.answers li { background: var(--soft); border-radius: 8px; padding: 6px 10px; }
+.answers li.bad { border-left: 3px solid var(--danger); }
+.answers p { margin: 2px 0 0; }
+.ans-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap; }
+.verdict { font-size: 0.78rem; font-weight: 700; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+table.duel td { cursor: pointer; }
+table.duel td.picked { outline: 2px solid var(--red); outline-offset: -2px; }
+.duel-detail { background: var(--soft); border-radius: 8px; padding: 8px 10px; margin: 8px 0; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.duel-detail p { flex-basis: 100%; margin: 2px 0 0; }
+.verdict.s-good { background: color-mix(in srgb, var(--good) 28%, transparent); }
+.verdict.s-ok { background: color-mix(in srgb, var(--good) 12%, transparent); }
+.verdict.s-meh { background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.verdict.s-bad { background: color-mix(in srgb, var(--danger) 22%, transparent); }

@@ -1,6 +1,6 @@
 // 선출 추천: 상대 6마리를 보고 내 6마리 중 3마리와 선봉을 고릅니다.
 // 1:1 대면마다 게임과 같은 데미지 계산으로 "몇 번 때려야 쓰러지는지"와 스피드를 비교합니다.
-import { MOVES, SPECIES } from './dex';
+import { MOVES, SPECIES, josa } from './dex';
 import { bestHit, combatant, effectiveSpeed, faceOff, type Combatant, type DamageResult, type Field } from './damage';
 import { battleForm, type TeamMember } from './team';
 import { defaultCondition } from './samples';
@@ -14,6 +14,13 @@ export interface Duel {
   first: 'me' | 'opp' | 'tie';
   /** 표에 쓰는 짧은 설명 */
   text: string;
+  /** 실제 스피드 (스카프·랭크 등 반영) */
+  mySpeed?: number;
+  oppSpeed?: number;
+  /** 행동 순서를 정한 선공기 */
+  priorityBy?: 'me' | 'opp';
+  /** 위협·날씨 등 자동 반영 내용 */
+  notes?: string[];
 }
 
 /** 쓰러뜨리는 데 드는 기대 타수 (난수 n타면 실패 확률만큼 1타 추가) */
@@ -38,18 +45,36 @@ function movesFirst(me: Combatant, hit: DamageResult | undefined, opp: Combatant
   return a > b ? 'me' : a < b ? 'opp' : 'tie';
 }
 
+/** 나온 첫 턴에만 쓸 수 있는 기술 */
+const FIRST_TURN_ONLY = new Set(['firstimpression', 'fakeout']);
+
+/** 가장 아픈 공격. 첫 턴 전용 기술은 그것만으로 1타가 날 때만 씀 */
+function hitFor(att: Combatant, def: Combatant, field: Field): DamageResult | undefined {
+  const all = bestHit(att, att.member.moveIds, def, field);
+  if (!all || !FIRST_TURN_ONLY.has(all.move.id) || all.koN === 1) return all;
+  return bestHit(att, att.member.moveIds.filter((id) => !FIRST_TURN_ONLY.has(id)), def, field) ?? all;
+}
+
 export function duel(me0: Combatant, opp0: Combatant, field0: Field = {}): Duel {
   // 등장 직후 상태 (위협 · 날씨 · 필드 특성)
   const { a: me, b: opp, field } = faceOff(me0, opp0, field0);
-  const myHit = bestHit(me, me.member.moveIds, opp, field);
-  const oppHit = bestHit(opp, opp.member.moveIds, me, field);
+  const myHit = hitFor(me, opp, field);
+  const oppHit = hitFor(opp, me, field);
   const first = movesFirst(me, myHit, opp, oppHit, field);
+  const pm = myHit ? MOVES[myHit.move.id]?.priority ?? 0 : 0;
+  const po = oppHit ? MOVES[oppHit.move.id]?.priority ?? 0 : 0;
   const tMe = turnsToKO(myHit);
   const tOpp = turnsToKO(oppHit);
   const speedBonus = first === 'me' ? 0.5 : first === 'opp' ? -0.5 : 0;
   const score = Math.max(-2, Math.min(2, tOpp - tMe + speedBonus));
   const text = `${koShort(myHit)} / ${koShort(oppHit)}${first === 'me' ? ' · 선공' : first === 'opp' ? ' · 후공' : ' · 동속'}`;
-  return { score, myHit, oppHit, first, text };
+  const notes = faceOff(me0, opp0, field0).notes;
+  return {
+    score, myHit, oppHit, first, text,
+    mySpeed: effectiveSpeed(me, field, opp), oppSpeed: effectiveSpeed(opp, field, me),
+    priorityBy: pm !== po ? (pm > po ? 'me' : 'opp') : undefined,
+    notes,
+  };
 }
 
 export interface Pick3 {
@@ -60,6 +85,8 @@ export interface Pick3 {
   /** 상대마다 가장 잘 받는 내 포켓몬 */
   answers: { opp: number; me: number; score: number }[];
   notes: string[];
+  /** 점수 구성 */
+  breakdown: { avg: number; worst: number; spread: number; megaPenalty: number };
 }
 
 export interface SelectionResult {
@@ -103,10 +130,105 @@ export function recommendSelection(mine: TeamMember[], opps: TeamMember[], field
     if (megas > 1) notes.push('메가진화는 1마리만 가능해서 메가스톤을 든 포켓몬이 2마리면 한 마리는 메가 전 모습으로 싸웁니다.');
     const weak = answers.filter((x) => x.score < 0);
     if (weak.length) notes.push(`확실한 답이 없는 상대: ${weak.map((x) => SPECIES[opps[x.opp].speciesId]?.ko).join(', ')}`);
-    return { members: trio, lead, score, answers, notes };
+    return { members: trio, lead, score, answers, notes, breakdown: { avg, worst, spread, megaPenalty } };
   });
   picks.sort((a, b) => b.score - a.score);
   return { matrix, picks: picks.slice(0, count) };
 }
 
 const mean = (row: Duel[]) => row.reduce((a, d) => a + d.score, 0) / Math.max(1, row.length);
+
+// ---------- 추천 이유 ----------
+
+const pctText = (h: DamageResult) => `${h.minPct.toFixed(1)}~${h.maxPct.toFixed(1)}%`;
+
+/** 한 대면을 한 문장으로: 누가 무엇으로 몇 타, 상대는 몇 타, 누가 먼저 */
+export function duelSentence(d: Duel, meName: string, oppName: string): string {
+  const parts: string[] = [];
+  if (d.myHit && d.myHit.max > 0) parts.push(`${meName}의 ${d.myHit.move.ko} ${pctText(d.myHit)} → ${d.myHit.ko}`);
+  else parts.push(`${josa(meName, '은는')} 유효한 공격이 없음`);
+  if (d.oppHit && d.oppHit.max > 0) parts.push(`${oppName}의 ${d.oppHit.move.ko} ${pctText(d.oppHit)} → ${d.oppHit.ko}`);
+  else parts.push(`${oppName}의 공격은 거의 통하지 않음`);
+  let order: string;
+  if (d.priorityBy) order = d.priorityBy === 'me' ? `선공기(${d.myHit?.move.ko})로 먼저 공격` : `상대가 선공기(${d.oppHit?.move.ko})로 먼저 공격`;
+  else if (d.first === 'me') order = `스피드 ${d.mySpeed} > ${d.oppSpeed}로 먼저 공격`;
+  else if (d.first === 'opp') order = `스피드 ${d.mySpeed} < ${d.oppSpeed}로 상대가 먼저`;
+  else order = `스피드 ${d.mySpeed} 동속 (선후공 50%)`;
+  parts.push(order);
+  return parts.join(' · ');
+}
+
+/** 대면 결과를 한 단어로 */
+export function verdictOf(score: number): string {
+  if (score >= 1.5) return '압승';
+  if (score >= 0.5) return '유리';
+  if (score > -0.5) return '호각';
+  if (score > -1.5) return '불리';
+  return '매우 불리';
+}
+
+export interface PickExplain {
+  /** 선봉 이유 */
+  lead: { wins: string[]; losses: string[]; text: string };
+  /** 멤버별 담당 상대 */
+  roles: { me: number; opps: number[]; text: string }[];
+  /** 상대별 대응 (주 대응 + 보조) */
+  answers: { opp: number; me: number; backup?: number; score: number; verdict: string; detail: string; notes: string[] }[];
+  /** 조심할 상대와 대처 */
+  risks: string[];
+  /** 고르지 않은 내 포켓몬과 이유 */
+  excluded: { me: number; text: string }[];
+  /** 점수 설명 */
+  summary: string;
+}
+
+export function explainPick(pick: Pick3, matrix: Duel[][], mine: string[], opps: string[]): PickExplain {
+  const trio = pick.members;
+  const oppIdx = opps.map((_, j) => j);
+  const lead = pick.lead;
+  const leadWins = oppIdx.filter((j) => matrix[lead][j].score > 0).map((j) => opps[j]);
+  const leadLosses = oppIdx.filter((j) => matrix[lead][j].score < 0).map((j) => opps[j]);
+  const leadText = `상대 ${opps.length}마리 중 ${leadWins.length}마리에게 유리하고 ${leadLosses.length}마리에게 불리해 평균 대면이 가장 좋습니다.`
+    + (leadLosses.length ? ` 불리한 ${josa(leadLosses.join(', '), '이가')} 선봉이면 바로 교체를 생각하세요.` : ' 어떤 상대가 나와도 크게 밀리지 않습니다.');
+
+  const answers = pick.answers.map((a) => {
+    const others = trio.filter((i) => i !== a.me).sort((x, y) => matrix[y][a.opp].score - matrix[x][a.opp].score);
+    const backup = others[0] !== undefined && matrix[others[0]][a.opp].score > 0 ? others[0] : undefined;
+    const d = matrix[a.me][a.opp];
+    return { opp: a.opp, me: a.me, backup, score: a.score, verdict: verdictOf(a.score), detail: duelSentence(d, mine[a.me], opps[a.opp]), notes: d.notes ?? [] };
+  });
+
+  const roles = trio.map((i) => {
+    const o = answers.filter((a) => a.me === i && a.score > 0).map((a) => a.opp);
+    const text = o.length ? `${o.map((j) => opps[j]).join(', ')} 담당` : '확실히 맡는 상대는 없지만 다른 둘이 불리할 때 받아 주는 역할';
+    return { me: i, opps: o, text };
+  });
+
+  const risks: string[] = [];
+  for (const a of answers.filter((x) => x.score < 0)) {
+    const d = matrix[a.me][a.opp];
+    const threatMove = d.oppHit && d.oppHit.max > 0 ? `${d.oppHit.move.ko}` : '';
+    // 상대 기술을 가장 적게 맞는 멤버 (교체로 받기)
+    const tank = trio.map((i) => ({ i, pct: matrix[i][a.opp].oppHit?.maxPct ?? 0 })).sort((x, y) => x.pct - y.pct)[0];
+    risks.push(`${opps[a.opp]}: 셋 중 가장 나은 ${mine[a.me]}도 「${a.verdict}」입니다.${threatMove ? ` ${threatMove}에 주의하고,` : ''} 교체로 받는다면 ${mine[tank.i]}(최대 ${tank.pct.toFixed(0)}%)가 가장 덜 아픕니다.`);
+  }
+
+  const excluded = mine.map((_, i) => i).filter((i) => !trio.includes(i)).map((i) => {
+    const wins = oppIdx.filter((j) => matrix[i][j].score > 0);
+    const better = wins.filter((j) => pick.answers.find((a) => a.opp === j)!.score >= matrix[i][j].score);
+    const losses = oppIdx.filter((j) => matrix[i][j].score < 0).map((j) => opps[j]);
+    let text: string;
+    if (!wins.length) text = '상대 파티 누구에게도 확실히 유리하지 않습니다.';
+    else if (better.length === wins.length) text = `유리한 상대(${wins.map((j) => opps[j]).join(', ')})는 고른 3마리가 같거나 더 잘 맡습니다.`;
+    else text = `${wins.filter((j) => !better.includes(j)).map((j) => opps[j]).join(', ')}에게는 가장 강하지만 불리한 상대가 ${losses.length}마리로 많아 조합 점수가 낮습니다.`;
+    if (losses.length && wins.length && better.length === wins.length) text += ` 불리: ${losses.join(', ')}.`;
+    return { me: i, text };
+  });
+
+  const b = pick.breakdown;
+  const summary = `상대별 가장 좋은 대면의 평균 ${b.avg.toFixed(2)}, 가장 나쁜 대면 ${b.worst.toFixed(2)}`
+    + `${b.spread > 0 ? ', 셋이 고르게 상대를 나눠 맡음' : ', 한두 마리에 부담이 몰림'}`
+    + `${b.megaPenalty ? `, 메가스톤 중복 감점 -${b.megaPenalty.toFixed(1)}` : ''}.`;
+
+  return { lead: { wins: leadWins, losses: leadLosses, text: leadText }, roles, answers, risks, excluded, summary };
+}
