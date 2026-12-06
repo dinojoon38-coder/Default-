@@ -208,7 +208,8 @@ table.grid { border-collapse: collapse; width: 100%; font-size: 0.88rem; }
 .meta-title { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 
 @media (max-width: 600px) {
-  .tabs button { flex: 1; padding: 10px 6px; font-size: 0.86rem; white-space: nowrap; }
+  .tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .tabs button { padding: 10px 4px; font-size: 0.84rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .count { display: none; }
   .speed-row { grid-template-columns: 96px 1fr 70px; font-size: 0.82rem; }
   .editors { grid-template-columns: 1fr; }
@@ -384,3 +385,29 @@ table.duel td.picked { outline: 2px solid var(--red); outline-offset: -2px; }
 .verdict.s-ok { background: color-mix(in srgb, var(--good) 12%, transparent); }
 .verdict.s-meh { background: color-mix(in srgb, var(--warn) 14%, transparent); }
 .verdict.s-bad { background: color-mix(in srgb, var(--danger) 22%, transparent); }
+.quick-head .picker input { font-size: 1.1rem; min-height: 48px; }
+.quick-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.quick-title h2 { margin: 0; }
+.base-stats { display: grid; gap: 3px; margin: 8px 0; max-width: 420px; }
+.bs-row { display: grid; grid-template-columns: 44px 1fr 36px; gap: 8px; align-items: center; }
+.bs-row strong { text-align: right; }
+.bs-bar { height: 8px; background: var(--soft); border-radius: 4px; overflow: hidden; }
+.bs-bar > span { display: block; height: 100%; background: var(--tip); }
+.weak-grid { display: grid; gap: 4px; margin-top: 8px; }
+.weak-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.weak-label { font-weight: 700; min-width: 40px; font-size: 0.85rem; }
+.w-4배 .weak-label { color: var(--danger); }
+.w-2배 .weak-label { color: var(--warn); }
+.w-무효 .weak-label, .w-¼ .weak-label, .w-½ .weak-label { color: var(--good); }
+.speed-tiers { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; margin: 6px 0; }
+.st { background: var(--soft); border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; border: 1px solid transparent; }
+.st strong { font-size: 1.3rem; }
+.st.used { border-color: var(--tip); }
+.vs-speed { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 2px; font-size: 0.88rem; }
+.vs-speed li.faster strong { color: var(--good); }
+.vs-speed li.slower strong { color: var(--danger); }
+table.quick-builds td.invested { font-weight: 700; }
+table.quick-builds tr.ref td { color: var(--muted); }
+.usage-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 4px 0; }
+.usage-row > .muted { min-width: 32px; }
+.source a { color: inherit; }

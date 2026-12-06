@@ -11,12 +11,15 @@ import { AnalysisView } from './components/AnalysisView';
 import { MetaView } from './components/MetaView';
 import { CalcView } from './components/CalcView';
 import { SelectionView } from './components/SelectionView';
+import { QuickSearch } from './components/QuickSearch';
+import { BATTLE_SOURCE } from './lib/battledata';
 
-type Tab = 'build' | 'analyze' | 'select' | 'calc' | 'meta';
+type Tab = 'build' | 'analyze' | 'select' | 'search' | 'calc' | 'meta';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'build', label: '파티 자동 구성' },
   { id: 'analyze', label: '분석·피드백' },
   { id: 'select', label: '선출 추천' },
+  { id: 'search', label: '빠른 검색' },
   { id: 'calc', label: '데미지 계산' },
   { id: 'meta', label: '환경 분석' },
 ];
@@ -92,6 +95,7 @@ export default function App() {
           />
         )}
         {tab === 'analyze' && <AnalysisView team={team} setTeam={setTeam} threats={threats} usageRanking={ranking} {...sampleActions} />}
+        {tab === 'search' && <QuickSearch team={members} threats={threats} />}
         {tab === 'select' && <SelectionView team={members} threats={threats} samples={samples} />}
         {tab === 'calc' && <CalcView team={members} threats={threats} {...sampleActions} />}
         {tab === 'meta' && (
@@ -112,6 +116,7 @@ export default function App() {
           <p className="muted small">
             규칙·참가 가능 포켓몬·기술·도구: {REGULATION.source}. 한국어 이름: PokeAPI.
             사용률: {USAGE_MD.sources.map((s) => s.name).join(', ')} ({USAGE_MD.snapshot}).
+            {' '}성격·SP 배분·도구·특성·기술 사용률: Battle data provided by <a href={BATTLE_SOURCE.url} target="_blank" rel="noreferrer">{BATTLE_SOURCE.name}</a> ({BATTLE_SOURCE.date}).
           </p>
         </details>
       </footer>

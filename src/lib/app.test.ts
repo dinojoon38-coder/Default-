@@ -485,3 +485,24 @@ describe('선출 추천 이유', () => {
     expect(ex.summary).toContain('평균');
   });
 });
+
+import { battleEntry, battleSet, commonBuilds } from './battledata';
+describe('배틀 데이터 (빠른 검색)', () => {
+  it('한카리아스: 많이 쓰는 배분에 맞는 성격과 실수치', () => {
+    const e = battleEntry('garchomp')!;
+    expect(e.spreads.length).toBeGreaterThan(0);
+    const b = commonBuilds(SPECIES.garchomp, e, 3);
+    for (const x of b) {
+      const n = NATURES_T[x.natureId];
+      if (n.plus) expect(x.sp[n.plus]).toBeGreaterThan(0);
+    }
+    expect(b[0].stats.hp).toBe(108 + 75 + b[0].sp.hp);
+  });
+  it('메가 폼은 원래 포켓몬 데이터, 실전 세트는 기술 4개', () => {
+    expect(battleEntry('garchompmega')).toBe(battleEntry('garchomp'));
+    const s = battleSet('garchomp')!;
+    expect(s.moveIds).toHaveLength(4);
+    expect(s.abilityId).toBeTruthy();
+  });
+});
+import { NATURES as NATURES_T } from './dex';
