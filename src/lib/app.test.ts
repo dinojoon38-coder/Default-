@@ -447,3 +447,25 @@ describe('추천 파티 일부 수정', () => {
 });
 import { battleForm as battleFormBF } from './team';
 const battleFormT = (m: Parameters<typeof battleFormBF>[0]) => battleFormBF(m)!;
+
+describe('피드백 수정 요청', () => {
+  const threats = USAGE_MD.ranking.slice(0, 20).map((id, i) => threatInfo(id, i + 1)).filter((x): x is ThreatInfo => !!x);
+  const team = ['garchomp', 'corviknight', 'zangoose', 'charizard'].map((id) => generateSet(id)!.member);
+  it('피드백마다 요청 문장이 있고, 해석된다', () => {
+    const a = analyzeTeam(team, threats);
+    const fixes = a.feedback.filter((f) => f.fix && f.level !== 'good');
+    expect(fixes.length).toBeGreaterThan(0);
+    for (const f of fixes) expect(parseRevision(f.fix!, team).understood.length, f.fix).toBeGreaterThan(0);
+    expect(parseRevision('강철·페어리 타입 약점 찌르기', team).cover).toEqual(['Steel', 'Fairy']);
+    expect(parseRevision('한카리아스는 유지, 쟝고는 빼줘', team)).toMatchObject({ keep: ['garchomp'], remove: ['zangoose'] });
+    expect(parseRevision('메가진화 포켓몬 넣어줘', team).wantMega).toBe(true);
+  });
+  it('4마리 파티: 유지한 포켓몬은 그대로, 빈 칸까지 채움', () => {
+    const prev = { picks: team.map((m) => ({ set: { member: m, role: '', itemPrefs: [] }, isCore: false, reasons: [], alternatives: [] })), score: 0, intents: [], styles: [], targets: [] };
+    const out = reviseTeam(prev, [], '한카리아스는 유지, 쟝고는 빼줘. 선공기 있는 포켓몬', threats, USAGE_MD.ranking);
+    const ids = out.result!.picks.map((p) => p.set.member.speciesId);
+    expect(ids).toHaveLength(6);
+    expect(ids).toContain('garchomp');
+    expect(ids).not.toContain('zangoose');
+  });
+});

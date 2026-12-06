@@ -88,8 +88,10 @@ interface Ctx {
 export interface Wants {
   types: TypeName[];
   resist: TypeName[];
+  cover?: TypeName[];
   tags: WantTag[];
   maxMega?: number;
+  wantMega?: boolean;
 }
 
 /** 요청 조건을 채운 정도 (채우면 크게 가산, 못 채우면 감점) */
@@ -101,6 +103,8 @@ function wantScore(team: Profile[], w: Wants): number {
     const n = team.filter((p) => p.def[i] < 1).length;
     s += n ? 6 + Math.min(n - 1, 1) * 2 : -4;
   }
+  for (const t of w.cover ?? []) s += team.some((p) => p.bestOff[TYPES.indexOf(t)] > 1) ? 6 : -4;
+  if (w.wantMega) s += team.some((p) => p.isMega) ? 8 : -4;
   for (const tag of w.tags) {
     const ok = tag === 'physical' ? team.some((p) => p.physical && !p.special)
       : tag === 'special' ? team.some((p) => p.special && !p.physical)
@@ -217,6 +221,8 @@ function describeAdd(prev: Profile[], p: Profile, before: Breakdown, after: Brea
     const got: string[] = [];
     for (const t of w.types) if (p.form.types.includes(t) && !prev.some((q) => q.form.types.includes(t))) got.push(`${TYPE_KO[t]} 타입`);
     for (const t of w.resist) if (p.def[TYPES.indexOf(t)] < 1 && !prev.some((q) => q.def[TYPES.indexOf(t)] < 1)) got.push(`${TYPE_KO[t]} 공격 받기`);
+    for (const t of w.cover ?? []) if (p.bestOff[TYPES.indexOf(t)] > 1 && !prev.some((q) => q.bestOff[TYPES.indexOf(t)] > 1)) got.push(`${TYPE_KO[t]} 약점 찌르기`);
+    if (w.wantMega && p.isMega && !prev.some((q) => q.isMega)) got.push('메가진화 후보');
     for (const tag of w.tags) {
       const hasTag = (q: Profile) => (tag === 'physical' ? q.physical && !q.special : tag === 'special' ? q.special && !q.physical : q.tags.has(tag));
       if (hasTag(p) && !prev.some(hasTag)) got.push(WANT_TAG_KO[tag]);
@@ -568,27 +574,31 @@ export function reviseTeam(prev: BuildResult, keep: boolean[], request: string, 
   const members = prev.picks.map((p) => p.set.member);
   const revision = parseRevision(request, members);
   const kept = members.map((_, i) => keep[i] !== false && !revision.remove.includes(members[i].speciesId));
-  const wantsSomething = revision.types.length + revision.resist.length + revision.tags.length + revision.styles.length + revision.targets.length > 0;
+  const wantsSomething = revision.types.length + revision.resist.length + revision.cover.length + revision.tags.length
+    + revision.styles.length + revision.targets.length + (revision.wantMega ? 1 : 0) > 0;
+  // 바꾸지 않을 포켓몬: 직접 고른 핵심, 요청글에서 「유지」한 포켓몬
+  const guarded = (i: number) => prev.picks[i].isCore || revision.keep.includes(members[i].speciesId);
   const isMega = (m: TeamMember) => battleForm(m)?.id !== m.speciesId;
 
   // 메가 수 제한: 남긴 메가가 너무 많으면 핵심이 아닌 메가부터 바꾸고, 핵심은 메가 없는 세트로
   const demega = members.map(() => false);
   if (revision.maxMega !== undefined) {
     const megaIdx = members.map((m, i) => (kept[i] && isMega(m) ? i : -1)).filter((i) => i >= 0)
-      .sort((a, b) => Number(prev.picks[a].isCore) - Number(prev.picks[b].isCore) || b - a);
+      .sort((a, b) => Number(guarded(a)) - Number(guarded(b)) || b - a);
     while (megaIdx.length > revision.maxMega) {
       const i = megaIdx.shift()!;
-      if (prev.picks[i].isCore) demega[i] = true; else kept[i] = false;
+      if (guarded(i)) demega[i] = true; else kept[i] = false;
     }
   }
 
   // 바꿀 자리 수: 넣을 포켓몬 수, 조건 요청이 있으면 최소 1자리
   const need = revision.add.length + (wantsSomething && revision.add.length === 0 ? 1 : 0);
-  let open = kept.filter((k) => !k).length;
+  // 빈 자리(6마리 미만)도 새로 채울 자리
+  let open = kept.filter((k) => !k).length + Math.max(0, 6 - members.length);
   if (open < need) {
     const review = reviewTeam(members, threats, usageRanking);
     const order = members.map((_, i) => i)
-      .filter((i) => kept[i] && !prev.picks[i].isCore)
+      .filter((i) => kept[i] && !guarded(i))
       .sort((a, b) => (review?.members[a]?.contribution ?? 0) - (review?.members[b]?.contribution ?? 0));
     for (const i of order) { if (open >= need) break; kept[i] = false; open++; }
   }
@@ -607,7 +617,7 @@ export function reviseTeam(prev: BuildResult, keep: boolean[], request: string, 
     threats,
     usageRanking,
     exclude,
-    want: { types: revision.types, resist: revision.resist, tags: revision.tags, maxMega: revision.maxMega },
+    want: { types: revision.types, resist: revision.resist, cover: revision.cover, tags: revision.tags, maxMega: revision.maxMega, wantMega: revision.wantMega },
     extraStyles: [...prev.styles, ...revision.styles],
     extraTargets: [...prev.targets, ...revision.targets],
   });

@@ -9,7 +9,8 @@ import { SampleChips, SampleManager, type SampleProps } from './SampleManager';
 import { cloneMember } from '../lib/samples';
 import { CoverageGrid, DefenseTable, FeedbackList, IssueList, MatchupTable } from './Panels';
 import { SpeedTiers } from './SpeedTiers';
-import { buildTeam, reviewTeam } from '../lib/builder';
+import { buildTeam, reviewTeam, reviseTeam, type BuildResult } from '../lib/builder';
+import { RevisePanel } from './RevisePanel';
 import { STYLE_KO } from '../lib/intent';
 import { generateSet } from '../lib/sets';
 
@@ -44,6 +45,58 @@ export function AnalysisView({ team, setTeam, threats, usageRanking, samples, on
     setTeam(team.map((x, k) => (k === slot ? m : x)));
   };
   const slotOf = (i: number) => team.indexOf(members[i]);
+
+  // 피드백을 보고 수정 요청
+  const [request, setRequest] = useState('');
+  const [keep, setKeep] = useState<boolean[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState<(TeamMember | undefined)[][]>([]);
+  const [reviseMsg, setReviseMsg] = useState('');
+  const [fresh, setFresh] = useState<string[]>([]);
+  const addFix = (fix: string) => setRequest((r) => (r.trim() ? `${r.trim().replace(/[.,]$/, '')}, ${fix}` : fix));
+  const toggleKeep = (i: number) => { const next = members.map((_, k) => keep[k] !== false); next[i] = !next[i]; setKeep(next); };
+  const baseOf = (m: TeamMember) => SPECIES[m.speciesId]?.baseSpecies ?? m.speciesId;
+  const nameOf = (m: TeamMember) => (battleForm(m) ?? SPECIES[m.speciesId])?.ko ?? m.speciesId;
+  const runRevise = () => {
+    setBusy(true);
+    setTimeout(() => {
+      const prev: BuildResult = {
+        picks: members.map((m) => ({ set: { member: m, role: '', itemPrefs: [] }, isCore: false, reasons: [], alternatives: [] })),
+        score: 0, intents: [], styles: [], targets: [],
+      };
+      const out = reviseTeam(prev, keep, request, threats, usageRanking);
+      setBusy(false);
+      if (!out.result) { setReviseMsg(out.message ?? ''); return; }
+      const picks = out.result.picks.map((p) => p.set.member);
+      // 남긴 포켓몬은 원래 칸에, 새 포켓몬은 비운 칸부터
+      const used = new Set<number>();
+      const slots = team.map((x) => {
+        if (!x) return undefined;
+        const k = picks.findIndex((p, j) => !used.has(j) && baseOf(p) === baseOf(x));
+        if (k < 0) return undefined;
+        used.add(k);
+        return picks[k] === x ? x : cloneMember(picks[k]);
+      });
+      const added = picks.filter((_, j) => !used.has(j)).map(cloneMember);
+      const next = slots.map((x) => x ?? added.shift());
+      setHistory([...history, team]);
+      setTeam(next);
+      setKeep([]);
+      setFresh(picks.filter((_, j) => !used.has(j)).map((m) => m.speciesId));
+      const parts: string[] = [];
+      const gone = out.replaced.map((i) => nameOf(members[i]));
+      const newNames = picks.filter((_, j) => !used.has(j)).map(nameOf);
+      newNames.forEach((n, k) => parts.push(`${gone[k] ?? '빈 칸'} → ${n}`));
+      if (out.demega?.length) parts.push(`${out.demega.map((i) => SPECIES[members[i].speciesId]?.ko).join(', ')}: 메가진화 없는 세트로 변경`);
+      setReviseMsg(parts.length ? `수정했습니다: ${parts.join(' · ')}. 새로 들어온 포켓몬은 자동 세트이니 편집 칸에서 다듬어 주세요.` : '바뀐 포켓몬이 없습니다.');
+    }, 10);
+  };
+  const undoRevise = () => {
+    if (!history.length) return;
+    setTeam(history[history.length - 1]);
+    setHistory(history.slice(0, -1));
+    setKeep([]); setFresh([]); setReviseMsg('수정 전으로 되돌렸습니다.');
+  };
   // 빈 칸 채우기: 지금 파티를 그대로 핵심으로 두고 「파티 짜기」와 같은 방식으로 나머지를 고름
   const [filling, setFilling] = useState(false);
   const fillEmpty = () => {
@@ -114,7 +167,21 @@ export function AnalysisView({ team, setTeam, threats, usageRanking, samples, on
               <h2>피드백</h2>
               {analysis.matchups.length > 0 && <span className="score">환경 대응 점수 <strong>{analysis.metaScore}</strong></span>}
             </div>
-            <FeedbackList feedback={analysis.feedback} />
+            <FeedbackList feedback={analysis.feedback} onFix={addFix} added={request} />
+            <RevisePanel
+              title="피드백 보고 수정 요청하기"
+              intro={<>피드백의 「고쳐 줘」를 누르면 요청이 이 칸에 들어갑니다. 직접 적어도 되고, 아래 「포켓몬별 역할」 카드의 「바꾸기」로 바꿀 포켓몬을 고를 수도 있습니다. 바꾸지 않은 포켓몬은 세트까지 그대로 두고, 고른 자리(없으면 파티에 덜 보탬이 되는 자리)만 다시 고릅니다.{members.length < 6 && ' 빈 칸도 함께 채웁니다.'}</>}
+              placeholder="예: 땅 공격 받아 줄 포켓몬이랑 선공기 있었으면. 한카리아스는 유지, 아머까오는 빼줘."
+              members={members}
+              request={request}
+              setRequest={setRequest}
+              marked={keep.filter((k) => k === false).length}
+              busy={busy}
+              onRun={runRevise}
+              canUndo={history.length > 0}
+              onUndo={undoRevise}
+              message={reviseMsg}
+            />
           </section>
           {review && (
             <section>
@@ -135,10 +202,14 @@ export function AnalysisView({ team, setTeam, threats, usageRanking, samples, on
                   const r = review.members[i];
                   if (!r) return null;
                   return (
-                    <div key={i} className={`card review ${r.weakest ? 'weak' : ''}`}>
+                    <div key={i} className={`card review ${r.weakest ? 'weak' : ''} ${keep[i] === false ? 'to-change' : ''} ${fresh.includes(m.speciesId) ? 'fresh' : ''}`}>
                       <div className="card-head">
                         <strong>{(battleForm(m) ?? SPECIES[m.speciesId])?.ko}</strong>
                         {r.weakest && <span className="badge">기여도 가장 낮음</span>}
+                        {fresh.includes(m.speciesId) && <span className="badge new">새로 들어옴</span>}
+                        <button className={`chip keep-toggle ${keep[i] === false ? 'on' : ''}`} aria-pressed={keep[i] === false} onClick={() => toggleKeep(i)}>
+                          {keep[i] === false ? '바꾸기 ✓' : '바꾸기'}
+                        </button>
                       </div>
                       <ul className="reasons">{r.reasons.map((x) => <li key={x}>{x}</li>)}</ul>
                       {r.alternatives.length > 0 ? (

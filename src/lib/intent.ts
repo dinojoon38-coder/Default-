@@ -184,6 +184,12 @@ export interface Revision {
   types: TypeName[];
   /** 반감 이하로 받아 줄 포켓몬이 필요한 타입 */
   resist: TypeName[];
+  /** 효과가 굉장한 공격이 필요한 타입 */
+  cover: TypeName[];
+  /** 그대로 둘 포켓몬 (요청만 적었을 때 바꾸지 않음) */
+  keep: string[];
+  /** 메가진화 후보를 원함 */
+  wantMega?: boolean;
   tags: WantTag[];
   /** 메가 후보 최대 수 */
   maxMega?: number;
@@ -193,11 +199,12 @@ export interface Revision {
 }
 
 const REMOVE_WORDS = ['빼', '바꿔', '바꾸', '교체', '말고', '대신', '제외', '싫', '없애', '내리'];
+const KEEP_WORDS = ['유지', '고정', '남겨', '그대로', '빼지', '바꾸지'];
 const ADD_WORDS = ['넣', '추가', '쓰고', '써줘', '써 줘', '포함', '데려'];
 
 /** 추천받은 파티(members)를 고치는 요청글 해석 */
 export function parseRevision(text: string, members: TeamMember[]): Revision {
-  const r: Revision = { remove: [], add: [], types: [], resist: [], tags: [], styles: [], targets: [], understood: [] };
+  const r: Revision = { remove: [], add: [], types: [], resist: [], cover: [], keep: [], tags: [], styles: [], targets: [], understood: [] };
   const t = text.trim().replace(/\s+/g, ' ');
   if (!t) return r;
   const n = normalize(t);
@@ -220,6 +227,7 @@ export function parseRevision(text: string, members: TeamMember[]): Revision {
     if (named.has(base)) continue;
     named.add(base);
     const current = inTeam.get(base);
+    if (current && KEEP_WORDS.some((w) => after.includes(normalize(w)))) { r.keep.push(current); u.push(`${s.ko} 유지`); continue; }
     if (current && REMOVE_WORDS.some((w) => after.includes(normalize(w)))) { r.remove.push(current); u.push(`${s.ko} 빼기`); continue; }
     if (!current && ADD_WORDS.some((w) => after.includes(normalize(w)))) {
       const id = s.mega ? (SPECIES[toID(base)]?.id ?? s.id) : s.id;
@@ -229,8 +237,13 @@ export function parseRevision(text: string, members: TeamMember[]): Revision {
   }
 
   // 타입: "물 타입 추가" / "땅 약점" "땅 받아"
+  // "강철·페어리 타입 약점 찌르기"처럼 여러 타입을 이어 쓴 경우도 처리
+  const LIST = '(?:\\s*[·,/와과및]\\s*[가-힣]{1,4})*';
   for (const [type, ko] of Object.entries(TYPE_KO) as [TypeName, string][]) {
-    if (new RegExp(`(?:^|[^가-힣])${ko}\\s*(?:타입\\s*)?(?:기술\\s*)?(?:약점|받|견제|막)`).test(t)) {
+    const head = `(?:^|[^가-힣])${ko}${LIST}\\s*(?:타입\\s*)?`;
+    if (new RegExp(`${head}(?:에게\\s*|상대로\\s*)?(?:약점\\s*(?:을\\s*)?찌르|잘\\s*들어가|때릴|뚫)`).test(t)) {
+      r.cover.push(type); u.push(`${ko} 타입 약점 찌르기`);
+    } else if (new RegExp(`${head}(?:기술\\s*)?(?:공격\\s*)?(?:약점|받|견제|막)`).test(t)) {
       r.resist.push(type); u.push(`${ko} 공격을 받아 줄 포켓몬`);
     } else if (new RegExp(`(?:^|[^가-힣])${ko}\\s*(?:타입|포켓몬)`).test(t)) {
       r.types.push(type); u.push(`${ko} 타입 포켓몬`);
@@ -246,13 +259,14 @@ export function parseRevision(text: string, members: TeamMember[]): Revision {
   if (has(t, ['메가 없이', '메가없이', '노메가', '메가 빼', '메가진화 없이', '메가는 빼', '메가 안 ', '메가는 없이'])) { r.maxMega = 0; u.push('메가진화 없이'); }
   else if (/메가(?:진화)?\s*(?:는|은|를|도|가)?\s*(하나|한\s*마리|1\s*마리|1개|1)/.test(t)) { r.maxMega = 1; u.push('메가 후보 1마리'); }
   else if (/메가(?:진화)?\s*(?:는|은|를|도|가)?\s*(둘|두\s*마리|2\s*마리|2)/.test(t)) { r.maxMega = 2; u.push('메가 후보 2마리'); }
+  if (r.maxMega !== 0 && /메가(?:진화)?\s*(?:포켓몬)?\s*(?:을|를|도)?\s*(?:하나\s*)?(?:넣|추가|있었|필요)/.test(t)) { r.wantMega = true; u.push('메가진화 후보 추가'); }
 
   // 파티 스타일·대응 상대 (기존 해석 재사용)
   for (const [style, words] of Object.entries(STYLE_WORDS) as [Style, string[]][]) {
     if (has(t, words)) { r.styles.push(style); u.push(STYLE_KO[style]); }
   }
   const targets = findTargets(t, '');
-  r.targets = targets.ids.filter((id) => !r.add.includes(id) && !inTeam.has(SPECIES[id]?.baseSpecies ?? ''));
+  r.targets = targets.ids.filter((id) => !r.add.includes(id) && !r.remove.includes(id) && !r.keep.includes(id));
   const tNames = r.targets.map((id) => SPECIES[id]?.ko);
   if (tNames.length) u.push(`특히 대응할 상대: ${tNames.join(', ')}`);
   return r;

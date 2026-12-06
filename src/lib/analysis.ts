@@ -191,7 +191,12 @@ export function matchup(team: Resolved[], t: ThreatInfo): Matchup {
 // ---------- 피드백 ----------
 
 export type FeedbackLevel = 'critical' | 'warning' | 'tip' | 'good';
-export interface Feedback { level: FeedbackLevel; message: string }
+export interface Feedback {
+  level: FeedbackLevel;
+  message: string;
+  /** 이 피드백을 고치는 수정 요청 문장 (수정 칸에 넣을 수 있음) */
+  fix?: string;
+}
 
 export interface TeamAnalysis {
   members: Resolved[];
@@ -228,9 +233,9 @@ export function analyzeTeam(team: TeamMember[], threats: ThreatInfo[]): TeamAnal
     const answers = row.resist + row.immune;
     const users = typeFreq.get(row.type);
     const metaNote = users?.length ? ` 환경 상위권의 ${josa(users.slice(0, 3).join('·'), '이가')} 이 타입을 씁니다.` : '';
-    if (row.weak >= 3 && answers === 0) feedback.push({ level: 'critical', message: `${ko} 약점이 ${row.weak}마리에 겹치는데 받아줄 포켓몬이 없습니다.${metaNote}` });
-    else if (row.weak >= 3) feedback.push({ level: 'warning', message: `${ko} 약점이 ${row.weak}마리에 겹칩니다. (반감·무효 ${answers}마리)${metaNote}` });
-    else if (row.weak >= 2 && answers === 0) feedback.push({ level: 'warning', message: `${ko} 타입을 반감하거나 무효로 하는 포켓몬이 없습니다.${metaNote}` });
+    if (row.weak >= 3 && answers === 0) feedback.push({ level: 'critical', message: `${ko} 약점이 ${row.weak}마리에 겹치는데 받아줄 포켓몬이 없습니다.${metaNote}`, fix: `${ko} 공격 받아 줄 포켓몬` });
+    else if (row.weak >= 3) feedback.push({ level: 'warning', message: `${ko} 약점이 ${row.weak}마리에 겹칩니다. (반감·무효 ${answers}마리)${metaNote}`, fix: `${ko} 공격 받아 줄 포켓몬` });
+    else if (row.weak >= 2 && answers === 0) feedback.push({ level: 'warning', message: `${ko} 타입을 반감하거나 무효로 하는 포켓몬이 없습니다.${metaNote}`, fix: `${ko} 공격 받아 줄 포켓몬` });
   }
 
   for (const r of members) {
@@ -239,35 +244,36 @@ export function analyzeTeam(team: TeamMember[], threats: ThreatInfo[]): TeamAnal
   }
 
   const unhittable = coverage.filter((c) => c.best < 1).map((c) => TYPE_KO[c.type]);
-  if (unhittable.length) feedback.push({ level: 'critical', message: `${unhittable.join(', ')} 타입에게 등배 이상으로 들어가는 공격이 없습니다.` });
+  if (unhittable.length) feedback.push({ level: 'critical', message: `${unhittable.join(', ')} 타입에게 등배 이상으로 들어가는 공격이 없습니다.`, fix: `${unhittable.join('·')} 타입 약점 찌르기` });
 
   const bad = matchups.filter((m) => m.verdict === 'bad');
   for (const m of bad.slice(0, 5)) {
     feedback.push({
       level: m.threat.rank <= 5 ? 'critical' : 'warning',
       message: `사용률 ${m.threat.rank}위 ${m.threat.species.ko}에게 대응 수단이 부족합니다. (받아줄 포켓몬 ${m.walls.length}, 약점 찌르기 ${m.checks.length})`,
+      fix: `${m.threat.species.ko} 잡을 수 있게`,
     });
   }
 
   const has = (tag: string) => roles.some((r) => r.tags.includes(tag));
   const phys = roles.filter((r) => r.style === '물리' || r.style === '혼합').length;
   const spec = roles.filter((r) => r.style === '특수' || r.style === '혼합').length;
-  if (phys === 0) feedback.push({ level: 'warning', message: '물리 어태커가 없습니다. 특수 막이 한 마리에 막힐 수 있습니다.' });
-  else if (spec === 0) feedback.push({ level: 'warning', message: '특수 어태커가 없습니다. 물리 막이 한 마리에 막힐 수 있습니다.' });
+  if (phys === 0) feedback.push({ level: 'warning', message: '물리 어태커가 없습니다. 특수 막이 한 마리에 막힐 수 있습니다.', fix: '물리 어태커 하나' });
+  else if (spec === 0) feedback.push({ level: 'warning', message: '특수 어태커가 없습니다. 물리 막이 한 마리에 막힐 수 있습니다.', fix: '특수 어태커 하나' });
   else feedback.push({ level: 'good', message: `물리 ${phys}마리, 특수 ${spec}마리로 공격 균형이 잡혀 있습니다.` });
 
   if (!has('선공기') && !has('스피드 컨트롤') && !has('스카프')) {
-    feedback.push({ level: 'warning', message: '선공기, 스피드 컨트롤, 구애스카프가 없어 빠른 상대에게 먼저 맞기 쉽습니다.' });
+    feedback.push({ level: 'warning', message: '선공기, 스피드 컨트롤, 구애스카프가 없어 빠른 상대에게 먼저 맞기 쉽습니다.', fix: '선공기 있는 포켓몬' });
   }
-  if (!has('해저드 설치')) feedback.push({ level: 'tip', message: '3마리 선출 싱글에서는 스텔스록이 교체마다 피해를 줘 특히 유용합니다.' });
-  if (!has('교체 기술')) feedback.push({ level: 'tip', message: '유턴·볼트체인지 같은 교체 기술이 있으면 유리한 포켓몬으로 바꾸기 쉽습니다.' });
-  if (!has('회복')) feedback.push({ level: 'tip', message: '회복 기술이 없어 장기전에서 버티기 어렵습니다.' });
+  if (!has('해저드 설치')) feedback.push({ level: 'tip', message: '3마리 선출 싱글에서는 스텔스록이 교체마다 피해를 줘 특히 유용합니다.', fix: '스텔스록 쓰는 포켓몬' });
+  if (!has('교체 기술')) feedback.push({ level: 'tip', message: '유턴·볼트체인지 같은 교체 기술이 있으면 유리한 포켓몬으로 바꾸기 쉽습니다.', fix: '유턴이나 볼트체인지 쓰는 포켓몬' });
+  if (!has('회복')) feedback.push({ level: 'tip', message: '회복 기술이 없어 장기전에서 버티기 어렵습니다.', fix: '회복 기술 있는 포켓몬' });
 
   const megas = members.filter((r) => r.isMega);
-  if (megas.length === 0) feedback.push({ level: 'tip', message: '메가진화 포켓몬이 없습니다. 1~2마리 넣으면 선출할 때마다 메가진화를 쓸 수 있습니다.' });
+  if (megas.length === 0) feedback.push({ level: 'tip', message: '메가진화 포켓몬이 없습니다. 1~2마리 넣으면 선출할 때마다 메가진화를 쓸 수 있습니다.', fix: '메가진화 포켓몬 넣어줘' });
   else if (megas.length === 1) feedback.push({ level: 'tip', message: `메가진화 후보가 ${josa(megas[0].form.ko, '이가')} 유일합니다. 이 포켓몬을 선출하지 않는 판에는 메가진화를 못 하니 2마리 정도가 무난합니다.` });
   else if (megas.length === 2) feedback.push({ level: 'good', message: `메가진화 후보 2마리(${megas.map((m) => m.form.ko).join(', ')})로 선출 폭이 넓습니다.` });
-  else feedback.push({ level: 'warning', message: `메가스톤을 ${megas.length}마리가 지니고 있습니다. 메가진화는 배틀당 1번이라 도구 칸이 낭비되기 쉽습니다.` });
+  else feedback.push({ level: 'warning', message: `메가스톤을 ${megas.length}마리가 지니고 있습니다. 메가진화는 배틀당 1번이라 도구 칸이 낭비되기 쉽습니다.`, fix: '메가는 둘만' });
 
   const good = matchups.filter((m) => m.verdict === 'good').length;
   if (matchups.length) {

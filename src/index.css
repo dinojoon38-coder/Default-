@@ -362,5 +362,7 @@ button.link { border: 0; background: none; padding: 0; color: var(--red-ink); cu
 .keep-toggle.on { background: var(--warn); border-color: var(--warn); color: #fff; }
 .revise { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 14px 0 8px; background: var(--soft); }
 .revise h3 { margin: 0 0 4px; }
-.revise textarea { width: 100%; box-sizing: border-box; margin: 6px 0; }
+.revise textarea { width: 100%; box-sizing: border-box; margin: 6px 0; min-height: 76px; height: 84px; resize: vertical; }
 .revise .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+.note .chip.fix { display: inline-flex; margin: 6px 0 0 8px; font-size: 0.8rem; min-height: 30px; }
+.badge.new { color: var(--good); border-color: var(--good); }

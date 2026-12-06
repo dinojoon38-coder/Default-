@@ -4,7 +4,7 @@ import {
   ABILITIES, ITEMS, MOVES, NATURES, SPECIES, STAT_KO, TYPE_KO, findAbility, learnset, megaFormFor, toID,
 } from '../lib/dex';
 import { MAX_MEGA, buildTeams, coreItem, reviseTeam, type BuildResult, type CoreInput } from '../lib/builder';
-import { parseRevision } from '../lib/intent';
+import { RevisePanel } from './RevisePanel';
 import { cloneMember, type Sample } from '../lib/samples';
 import { analyzeTeam } from '../lib/analysis';
 import { parseIntent } from '../lib/intent';
@@ -190,10 +190,7 @@ export function BuilderView({ threats, usageRanking, onUseTeam, samples }: Props
   };
 
   const selectTab = (k: number) => { setSel(k); setKeep([]); setReviseMsg(''); setReplaced([]); };
-  const preview = useMemo(
-    () => (result && request.trim() ? parseRevision(request, result.picks.map((p) => p.set.member)) : undefined),
-    [request, result],
-  );
+  const currentMembers = useMemo(() => result?.picks.map((p) => p.set.member) ?? [], [result]);
   const revise = () => {
     if (!result) return;
     setBusy(true);
@@ -320,35 +317,20 @@ export function BuilderView({ threats, usageRanking, onUseTeam, samples }: Props
               </SetCard>
             ))}
           </div>
-          <div className="revise">
-            <h3>일부만 수정하기</h3>
-            <p className="muted small">
-              바꾸고 싶은 포켓몬의 「바꾸기」를 누르거나, 원하는 내용을 적어 주세요. 나머지 포켓몬은 세트까지 그대로 두고 바꿀 자리만 다시 고릅니다.
-              요청만 적으면 파티에 덜 보탬이 되는 자리부터 바꿉니다.
-            </p>
-            <textarea
-              rows={3}
-              value={request}
-              placeholder="예: 아머까오 빼고 물 타입 하나 넣어줘. 땅 공격 받아 줄 포켓몬이랑 선공기 있었으면 좋겠고, 메가는 하나만."
-              onChange={(e) => setRequest(e.target.value)}
-            />
-            {preview && preview.understood.length > 0 && (
-              <div className="understood">
-                <span className="muted small">이렇게 반영할게요</span>
-                {preview.understood.map((x) => <span key={x} className="chip static">{x}</span>)}
-              </div>
-            )}
-            {preview && request.trim() && preview.understood.length === 0 && (
-              <p className="muted small">아직 반영할 내용을 찾지 못했습니다. 포켓몬 이름 + 빼/넣어, 「○○ 타입」, 「○○ 약점·받아 줄」, 선공기·회복·유턴·스텔스록·스카프, 메가 하나만, 비·트릭룸 같은 구성, 「○○ 잡을」을 적어 보세요.</p>
-            )}
-            <div className="buttons">
-              <button className="primary" disabled={busy || (!request.trim() && !keep.some((k) => k === false))} onClick={revise}>
-                {busy ? '다시 짜는 중…' : `다시 짜기${keep.filter((k) => k === false).length ? ` (${keep.filter((k) => k === false).length}자리)` : ''}`}
-              </button>
-              {(history[sel]?.length ?? 0) > 0 && <button onClick={undo}>되돌리기</button>}
-            </div>
-            {reviseMsg && <p className="ok small">{reviseMsg}</p>}
-          </div>
+          <RevisePanel
+            title="일부만 수정하기"
+            intro="바꾸고 싶은 포켓몬의 「바꾸기」를 누르거나, 원하는 내용을 적어 주세요. 나머지 포켓몬은 세트까지 그대로 두고 바꿀 자리만 다시 고릅니다. 요청만 적으면 파티에 덜 보탬이 되는 자리부터 바꿉니다."
+            placeholder="예: 아머까오 빼고 물 타입 하나 넣어줘. 땅 공격 받아 줄 포켓몬이랑 선공기 있었으면 좋겠고, 메가는 하나만."
+            members={currentMembers}
+            request={request}
+            setRequest={setRequest}
+            marked={keep.filter((k) => k === false).length}
+            busy={busy}
+            onRun={revise}
+            canUndo={(history[sel]?.length ?? 0) > 0}
+            onUndo={undo}
+            message={reviseMsg}
+          />
           <p className="muted small">세트는 Showdown Champions 데이터와 기술 위력·타입 범위로 자동 구성한 기본형입니다. 분석 탭에서 기술·도구·SP를 바꿀 수 있습니다.</p>
         </section>
       )}

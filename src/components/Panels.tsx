@@ -20,11 +20,18 @@ export function IssueList({ issues }: { issues: Issue[] }) {
   );
 }
 
-export function FeedbackList({ feedback }: { feedback: Feedback[] }) {
+export function FeedbackList({ feedback, onFix, added }: { feedback: Feedback[]; onFix?: (fix: string) => void; added?: string }) {
   return (
     <ul className="notes">
       {feedback.map((f, k) => (
-        <li key={k} className={`note note-${f.level}`}><span className="tag">{FEEDBACK_LABEL[f.level]}</span>{f.message}</li>
+        <li key={k} className={`note note-${f.level}`}>
+          <span className="tag">{FEEDBACK_LABEL[f.level]}</span>{f.message}
+          {onFix && f.fix && f.level !== 'good' && (
+            <button className="chip fix" onClick={() => onFix(f.fix!)} disabled={!!added?.includes(f.fix)}>
+              {added?.includes(f.fix) ? '요청에 넣음 ✓' : `고쳐 줘: ${f.fix}`}
+            </button>
+          )}
+        </li>
       ))}
     </ul>
   );
