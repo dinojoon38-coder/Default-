@@ -8,6 +8,7 @@ import { battleForm, type TeamMember } from '../lib/team';
 import { fmt, pctRange } from '../lib/format';
 import { load, save } from '../lib/storage';
 import { TypeBadge } from './Panels';
+import { QuickFirepower } from './QuickFirepower';
 
 interface Props {
   team: TeamMember[];
@@ -169,6 +170,7 @@ export function QuickSearch({ team, threats }: Props) {
             </p>
           </section>
 
+          <QuickFirepower key={`${id}-${stone ?? ''}`} id={id!} stone={stone} team={team} />
           {entry && <UsageBox entry={entry} />}
           {team.length > 0 && <VsTeam id={id!} stone={stone} team={team} />}
 
