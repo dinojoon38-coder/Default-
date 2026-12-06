@@ -402,3 +402,48 @@ describe('직접 짠 파티 평가', () => {
     for (const m of r.members) for (const a of m.alternatives) expect(a.gain).toBeGreaterThan(0);
   });
 });
+
+import { reviseTeam, buildTeam as buildTeamR } from './builder';
+import { parseRevision } from './intent';
+describe('추천 파티 일부 수정', () => {
+  const threats = USAGE_MD.ranking.slice(0, 20).map((id, i) => threatInfo(id, i + 1)).filter((x): x is ThreatInfo => !!x);
+  const base = buildTeamR({ cores: [{ speciesId: 'garchomp' }], threats, usageRanking: USAGE_MD.ranking });
+  const members = base.picks.map((p) => p.set.member);
+  it('요청글 해석', () => {
+    const victim = SPECIES[members[3].speciesId].ko;
+    const foe = USAGE_MD.ranking.map((id) => SPECIES[id]).find((s) => s && !s.mega && !members.some((m) => SPECIES[m.speciesId].baseSpecies === s.baseSpecies))!;
+    const r = parseRevision(`${victim} 빼고 물 타입 하나 넣어줘. 땅 약점 받아 줄 포켓몬이랑 선공기, 메가는 하나만, ${foe.ko} 잡을 수 있게`, members);
+    expect(r.remove).toEqual([members[3].speciesId]);
+    expect(r.types).toEqual(['Water']);
+    expect(r.resist).toEqual(['Ground']);
+    expect(r.tags).toContain('priority');
+    expect(r.maxMega).toBe(1);
+    expect(r.targets.length).toBeGreaterThan(0);
+    expect(parseRevision('물리 어태커 하나 더', members).types).toEqual([]);
+    expect(parseRevision('물리 어태커 하나 더', members).tags).toEqual(['physical']);
+    const add = parseRevision('메타그로스 넣어줘', members);
+    expect(add.add).toEqual(['metagross']);
+  });
+  it('유지한 포켓몬은 세트 그대로, 바꾼 자리만 새로', () => {
+    const keep = members.map((_, i) => i !== 4);
+    const out = reviseTeam(base, keep, '', threats, USAGE_MD.ranking);
+    const r = out.result!;
+    expect(out.replaced).toEqual([4]);
+    expect(r.picks).toHaveLength(6);
+    for (const i of [0, 1, 2, 3, 5]) expect(r.picks.some((p) => JSON.stringify(p.set.member) === JSON.stringify(members[i]))).toBe(true);
+    expect(r.picks.some((p) => SPECIES[p.set.member.speciesId].baseSpecies === SPECIES[members[4].speciesId].baseSpecies)).toBe(false);
+    expect(new Set(r.picks.map((p) => p.set.member.itemId).filter(Boolean)).size).toBe(r.picks.filter((p) => p.set.member.itemId).length);
+  });
+  it('요청만 적으면 기여가 낮은 자리부터 바꿔 조건을 채운다', () => {
+    const out = reviseTeam(base, [], '페어리 타입 하나 넣어줘, 메가 없이', threats, USAGE_MD.ranking);
+    const r = out.result!;
+    expect(r.picks.some((p) => (battleFormT(p.set.member)).types.includes('Fairy'))).toBe(true);
+    expect(r.picks.filter((p) => battleFormT(p.set.member).id !== p.set.member.speciesId)).toHaveLength(0);
+    expect(r.picks[0].set.member.speciesId).toBe(members[0].speciesId); // 핵심은 유지
+  });
+  it('아무 것도 안 고르면 안내', () => {
+    expect(reviseTeam(base, [], '', threats, USAGE_MD.ranking).message).toBeTruthy();
+  });
+});
+import { battleForm as battleFormBF } from './team';
+const battleFormT = (m: Parameters<typeof battleFormBF>[0]) => battleFormBF(m)!;

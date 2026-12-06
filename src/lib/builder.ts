@@ -4,7 +4,7 @@ import { MOVES, SELECTABLE_SPECIES, SPECIES, TYPES, TYPE_KO, josa, typeEffective
 import { battleForm, calcStats, type TeamMember } from './team';
 import { MOVE_GROUPS, assignItems, attackPower, generateSet, setVariants, type GeneratedSet } from './sets';
 import { defensiveMult, threatInfo, threatScore, type ThreatInfo } from './analysis';
-import { STYLE_KO, mergeIntents, parseIntent, type Intent, type Style } from './intent';
+import { STYLE_KO, WANT_TAG_KO, mergeIntents, parseIntent, parseRevision, type Intent, type Revision, type Style, type WantTag } from './intent';
 
 interface Profile {
   key: string;
@@ -80,6 +80,35 @@ interface Ctx {
   /** 이전 추천에 쓰인 포켓몬 (다양성용 감점) */
   avoid: Set<string>;
   coreCount: number;
+  /** 수정 요청 */
+  want?: Wants;
+}
+
+/** 수정 요청에서 온 파티 조건 */
+export interface Wants {
+  types: TypeName[];
+  resist: TypeName[];
+  tags: WantTag[];
+  maxMega?: number;
+}
+
+/** 요청 조건을 채운 정도 (채우면 크게 가산, 못 채우면 감점) */
+function wantScore(team: Profile[], w: Wants): number {
+  let s = 0;
+  for (const t of w.types) s += team.some((p) => p.form.types.includes(t)) ? 8 : -4;
+  for (const t of w.resist) {
+    const i = TYPES.indexOf(t);
+    const n = team.filter((p) => p.def[i] < 1).length;
+    s += n ? 6 + Math.min(n - 1, 1) * 2 : -4;
+  }
+  for (const tag of w.tags) {
+    const ok = tag === 'physical' ? team.some((p) => p.physical && !p.special)
+      : tag === 'special' ? team.some((p) => p.special && !p.physical)
+        : tag === 'setup' ? team.some((p) => p.tags.has('setup'))
+          : team.some((p) => p.tags.has(tag));
+    s += ok ? 7 : -3;
+  }
+  return s;
 }
 
 const WEATHER: Partial<Record<Style, { setter: string[]; abuser: string[]; types: TypeName[] }>> = {
@@ -170,10 +199,11 @@ function evaluate(team: Profile[], ctx: Ctx): Breakdown {
   s += team.reduce((a, p) => a + p.strength, 0);
   s += styleScore(team, ctx.styles);
   s -= team.slice(ctx.coreCount).filter((p) => ctx.avoid.has(p.base.baseSpecies)).length * 4;
+  if (ctx.want) s += wantScore(team, ctx.want);
   // 메가진화는 배틀당 1번이지만 3마리 선출이라 메가 후보 2마리가 무난
   const megas = team.filter((p) => p.isMega).length;
-  if (megas > MAX_MEGA) s -= 100;
-  else if (team.length >= 5) s += megas === 2 ? 4 : megas === 1 ? 1.5 : 0;
+  if (megas > maxMega(ctx)) s -= 100;
+  else if (team.length >= 5 && ctx.want?.maxMega === undefined) s += megas === 2 ? 4 : megas === 1 ? 1.5 : 0;
   return { total: s, weakTypes, unanswered, seTypes, threatOk, tags };
 }
 
@@ -182,6 +212,17 @@ function evaluate(team: Profile[], ctx: Ctx): Breakdown {
 function describeAdd(prev: Profile[], p: Profile, before: Breakdown, after: Breakdown, ctx: Ctx, usageRank: Map<string, number>, fallback = '전체 균형 점수가 가장 높은 선택'): string[] {
   const reasons: string[] = [];
   const { threats, styles } = ctx;
+  if (ctx.want) {
+    const w = ctx.want;
+    const got: string[] = [];
+    for (const t of w.types) if (p.form.types.includes(t) && !prev.some((q) => q.form.types.includes(t))) got.push(`${TYPE_KO[t]} 타입`);
+    for (const t of w.resist) if (p.def[TYPES.indexOf(t)] < 1 && !prev.some((q) => q.def[TYPES.indexOf(t)] < 1)) got.push(`${TYPE_KO[t]} 공격 받기`);
+    for (const tag of w.tags) {
+      const hasTag = (q: Profile) => (tag === 'physical' ? q.physical && !q.special : tag === 'special' ? q.special && !q.physical : q.tags.has(tag));
+      if (hasTag(p) && !prev.some(hasTag)) got.push(WANT_TAG_KO[tag]);
+    }
+    if (got.length) reasons.push(`요청 반영: ${got.join(', ')}`);
+  }
   if (p.isMega) reasons.push('메가진화 후보');
   const covered = [...before.unanswered].filter((t) => !after.unanswered.has(t));
   if (covered.length) {
@@ -220,6 +261,7 @@ function makePool(profile: (s: GeneratedSet) => Profile | undefined, skip: (sp: 
 }
 
 export const MAX_MEGA = 2;
+const maxMega = (ctx: Ctx) => Math.min(MAX_MEGA, ctx.want?.maxMega ?? MAX_MEGA);
 
 /** 핵심 포켓몬 입력. 도구·특성·성격·기술은 넣지 않으면 자동 */
 export interface CoreInput {
@@ -233,6 +275,8 @@ export interface CoreInput {
   /** 저장한 샘플: 있으면 도구·특성·성격·SP·기술을 그대로 씀 */
   member?: TeamMember;
   sampleName?: string;
+  /** 수정 전 파티에서 그대로 둔 포켓몬 */
+  kept?: boolean;
 }
 
 /** 핵심 포켓몬의 고정 도구 (직접 지정 또는 샘플의 도구) */
@@ -245,6 +289,10 @@ export interface BuildOptions {
   exclude?: string[];
   /** 이전 추천에 쓰인 포켓몬은 감점 */
   avoid?: Set<string>;
+  /** 수정 요청 조건 */
+  want?: Wants;
+  extraStyles?: Style[];
+  extraTargets?: string[];
 }
 
 export interface Alternative { speciesId: string; ko: string; megaStoneId?: string }
@@ -280,7 +328,9 @@ function megaStoneOf(p: Profile): string | undefined {
 export function buildTeam(opts: BuildOptions): BuildResult {
   const usageRank = new Map(opts.usageRanking.map((id, i) => [id, i + 1]));
   const intents = opts.cores.map((c) => parseIntent(c.note ?? '', c.speciesId));
-  const { styles, targets } = mergeIntents(intents);
+  const merged = mergeIntents(intents);
+  const styles = [...new Set([...merged.styles, ...(opts.extraStyles ?? [])])];
+  const targets = [...new Set([...merged.targets, ...(opts.extraTargets ?? [])])];
 
   // 지목한 상대는 순위와 상관없이 가장 높은 가중치
   const threats: ThreatInfo[] = opts.threats.map((t) => (targets.includes(t.id) ? { ...t, targeted: true } : t));
@@ -292,7 +342,7 @@ export function buildTeam(opts: BuildOptions): BuildResult {
   }
   const typeWeight = TYPES.map((t) => 1 + 0.12 * threats.slice(0, 12).filter((th) => th.attackTypes.includes(t)).length);
   const threatWeight = threats.map((t) => (t.targeted ? 4 : 1.2 / Math.sqrt(t.rank)));
-  const ctx: Ctx = { threats, typeWeight, threatWeight, styles, avoid: opts.avoid ?? new Set(), coreCount: opts.cores.length };
+  const ctx: Ctx = { threats, typeWeight, threatWeight, styles, avoid: opts.avoid ?? new Set(), coreCount: opts.cores.length, want: opts.want };
   const profile = (s: GeneratedSet) => makeProfile(s, threats, usageRank);
 
   // 핵심 포켓몬: 직접 정한 값 > 설명글에서 읽은 값 > 자동. 도구가 없으면 메가 없음/메가스톤별 변형을 모두 시도
@@ -320,13 +370,13 @@ export function buildTeam(opts: BuildOptions): BuildResult {
   for (const variants of coreVariants) {
     starts = starts.flatMap((team) => variants.map((v) => [...team, v]));
   }
-  starts = starts.filter((t) => megaCount(t) <= MAX_MEGA && new Set(t.map((p) => p.set.member.itemId).filter(Boolean)).size === t.filter((p) => p.set.member.itemId).length);
+  starts = starts.filter((t) => megaCount(t) <= maxMega(ctx) && new Set(t.map((p) => p.set.member.itemId).filter(Boolean)).size === t.filter((p) => p.set.member.itemId).length);
   if (!starts.length) starts = [coreVariants.map((v) => v[0]).filter(Boolean)];
   const coreCount = opts.cores.length;
   const coreBases = new Set(starts[0].map((p) => p.base.baseSpecies));
   const exclude = new Set(opts.exclude ?? []);
 
-  const pool = makePool(profile, (sp) => coreBases.has(sp.baseSpecies) || exclude.has(sp.id));
+  const pool = makePool(profile, (sp) => coreBases.has(sp.baseSpecies) || exclude.has(sp.id) || exclude.has(sp.baseSpecies));
 
   // 빔 서치
   const BEAM = 8;
@@ -344,7 +394,7 @@ export function buildTeam(opts: BuildOptions): BuildResult {
       const megas = megaCount(team);
       for (const cand of pool) {
         if (bases.has(cand.base.baseSpecies)) continue;
-        if (cand.isMega && (megas >= MAX_MEGA || usedStones.has(megaStoneOf(cand)))) continue;
+        if (cand.isMega && (megas >= maxMega(ctx) || usedStones.has(megaStoneOf(cand)))) continue;
         const t2 = [...team, cand];
         const sig = t2.map((p) => p.key).sort().join('|');
         if (seen.has(sig)) continue;
@@ -366,7 +416,8 @@ export function buildTeam(opts: BuildOptions): BuildResult {
     const after = evaluate(best.slice(0, i + 1), ctx);
     const reasons: string[] = [];
     if (i < coreCount) {
-      reasons.push(opts.cores[i].member ? `직접 고른 핵심 포켓몬 · 내 샘플 「${opts.cores[i].sampleName ?? '샘플'}」 그대로` : '직접 고른 핵심 포켓몬');
+      const c = opts.cores[i];
+      reasons.push(c.kept ? '수정 전 파티에서 그대로 유지' : c.member ? `직접 고른 핵심 포켓몬 · 내 샘플 「${c.sampleName ?? '샘플'}」 그대로` : '직접 고른 핵심 포켓몬');
       if (p.isMega && !coreItem(opts.cores[i])) reasons.push(`메가진화가 파티 균형에 더 좋아 ${p.form.ko}로 구성`);
     } else {
       reasons.push(...describeAdd(best.slice(0, i), p, before, after, ctx, usageRank));
@@ -381,7 +432,7 @@ export function buildTeam(opts: BuildOptions): BuildResult {
       const megas = megaCount(others);
       const scored = pool
         .filter((c) => !bases.has(c.base.baseSpecies) && c.base.id !== p.base.id
-          && !(c.isMega && (megas >= MAX_MEGA || usedStones.has(megaStoneOf(c)))))
+          && !(c.isMega && (megas >= maxMega(ctx) || usedStones.has(megaStoneOf(c)))))
         .map((c) => ({ c, score: evaluate([...others, c], ctx).total }))
         .sort((a, b) => b.score - a.score);
       const used = new Set<string>();
@@ -495,4 +546,84 @@ export function reviewTeam(members: TeamMember[], threats: ThreatInfo[], usageRa
   const weakest = reviews.findIndex((r) => r.contribution === min);
   if (team.length >= 4 && weakest >= 0) reviews[weakest].weakest = true;
   return { members: reviews, styles: ctx.styles, score: Math.round(full.total) };
+}
+
+// ---------- 추천 파티 일부 수정 ----------
+
+export interface ReviseOutcome {
+  result?: BuildResult;
+  revision: Revision;
+  /** 실제로 다시 고른 자리 (수정 전 순서) */
+  replaced: number[];
+  /** 메가 없는 세트로 바꾼 핵심 자리 */
+  demega?: number[];
+  message?: string;
+}
+
+/**
+ * 추천받은 파티에서 keep=true인 포켓몬은 세트 그대로 두고, 나머지 자리를 요청에 맞춰 다시 고릅니다.
+ * 요청이 있는데 바꿀 자리가 모자라면 파티 기여가 가장 낮은 포켓몬부터 바꿉니다.
+ */
+export function reviseTeam(prev: BuildResult, keep: boolean[], request: string, threats: ThreatInfo[], usageRanking: string[]): ReviseOutcome {
+  const members = prev.picks.map((p) => p.set.member);
+  const revision = parseRevision(request, members);
+  const kept = members.map((_, i) => keep[i] !== false && !revision.remove.includes(members[i].speciesId));
+  const wantsSomething = revision.types.length + revision.resist.length + revision.tags.length + revision.styles.length + revision.targets.length > 0;
+  const isMega = (m: TeamMember) => battleForm(m)?.id !== m.speciesId;
+
+  // 메가 수 제한: 남긴 메가가 너무 많으면 핵심이 아닌 메가부터 바꾸고, 핵심은 메가 없는 세트로
+  const demega = members.map(() => false);
+  if (revision.maxMega !== undefined) {
+    const megaIdx = members.map((m, i) => (kept[i] && isMega(m) ? i : -1)).filter((i) => i >= 0)
+      .sort((a, b) => Number(prev.picks[a].isCore) - Number(prev.picks[b].isCore) || b - a);
+    while (megaIdx.length > revision.maxMega) {
+      const i = megaIdx.shift()!;
+      if (prev.picks[i].isCore) demega[i] = true; else kept[i] = false;
+    }
+  }
+
+  // 바꿀 자리 수: 넣을 포켓몬 수, 조건 요청이 있으면 최소 1자리
+  const need = revision.add.length + (wantsSomething && revision.add.length === 0 ? 1 : 0);
+  let open = kept.filter((k) => !k).length;
+  if (open < need) {
+    const review = reviewTeam(members, threats, usageRanking);
+    const order = members.map((_, i) => i)
+      .filter((i) => kept[i] && !prev.picks[i].isCore)
+      .sort((a, b) => (review?.members[a]?.contribution ?? 0) - (review?.members[b]?.contribution ?? 0));
+    for (const i of order) { if (open >= need) break; kept[i] = false; open++; }
+  }
+  if (open === 0 && !demega.some(Boolean)) {
+    return { revision, replaced: [], message: '바꿀 포켓몬의 「바꾸기」를 누르거나, 원하는 내용을 적어 주세요.' };
+  }
+
+  const cores: CoreInput[] = [
+    ...members.map((m, i): CoreInput | undefined => (!kept[i] ? undefined : demega[i] ? { speciesId: m.speciesId, kept: true } : { speciesId: m.speciesId, member: m, kept: true }))
+      .filter((c): c is CoreInput => !!c),
+    ...revision.add.map((id) => ({ speciesId: id })),
+  ].slice(0, 6);
+  const exclude = members.filter((_, i) => !kept[i]).map((m) => SPECIES[m.speciesId]?.baseSpecies ?? m.speciesId);
+  const result = buildTeam({
+    cores,
+    threats,
+    usageRanking,
+    exclude,
+    want: { types: revision.types, resist: revision.resist, tags: revision.tags, maxMega: revision.maxMega },
+    extraStyles: [...prev.styles, ...revision.styles],
+    extraTargets: [...prev.targets, ...revision.targets],
+  });
+  // 처음 넣은 이유 해석은 그대로 보여 줌
+  result.intents = prev.intents;
+  // 남긴 포켓몬: 원래 핵심이었는지 그대로, 이유는 원래 것 유지
+  const keptIdx = kept.map((k, i) => (k ? i : -1)).filter((i) => i >= 0);
+  keptIdx.forEach((orig, j) => {
+    const p = result.picks[j];
+    if (!p) return;
+    p.isCore = prev.picks[orig].isCore;
+    p.reasons = demega[orig] ? ['직접 고른 핵심 포켓몬', '요청대로 메가진화 없는 세트로 변경']
+      : prev.picks[orig].isCore ? prev.picks[orig].reasons : ['수정 전 파티에서 그대로 유지'];
+  });
+  // 새로 넣은 포켓몬의 이유 표시
+  const added = new Set(revision.add);
+  result.picks.forEach((p) => { if (p.isCore && added.has(p.set.member.speciesId)) p.reasons[0] = '요청해서 넣은 포켓몬'; });
+  return { result, revision, replaced: kept.map((k, i) => (k ? -1 : i)).filter((i) => i >= 0), demega: demega.map((d, i) => (d ? i : -1)).filter((i) => i >= 0) };
 }

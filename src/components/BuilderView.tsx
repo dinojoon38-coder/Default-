@@ -3,7 +3,8 @@ import { load, save } from '../lib/storage';
 import {
   ABILITIES, ITEMS, MOVES, NATURES, SPECIES, STAT_KO, TYPE_KO, findAbility, learnset, megaFormFor, toID,
 } from '../lib/dex';
-import { MAX_MEGA, buildTeams, coreItem, type BuildResult, type CoreInput } from '../lib/builder';
+import { MAX_MEGA, buildTeams, coreItem, reviseTeam, type BuildResult, type CoreInput } from '../lib/builder';
+import { parseRevision } from '../lib/intent';
 import { cloneMember, type Sample } from '../lib/samples';
 import { analyzeTeam } from '../lib/analysis';
 import { parseIntent } from '../lib/intent';
@@ -150,6 +151,12 @@ export function BuilderView({ threats, usageRanking, onUseTeam, samples }: Props
   useEffect(() => { save('md-build', cores.map((c) => c ?? null)); }, [cores]);
   const [results, setResults] = useState<BuildResult[]>([]);
   const [sel, setSel] = useState(0);
+  // 일부 수정: 자리별 유지 여부, 요청글, 되돌리기용 이전 버전
+  const [keep, setKeep] = useState<boolean[]>([]);
+  const [request, setRequest] = useState('');
+  const [history, setHistory] = useState<Record<number, BuildResult[]>>({});
+  const [reviseMsg, setReviseMsg] = useState('');
+  const [replaced, setReplaced] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
 
   const chosen = cores.filter((c): c is CoreInput => !!c);
@@ -167,6 +174,7 @@ export function BuilderView({ threats, usageRanking, onUseTeam, samples }: Props
     setTimeout(() => {
       setResults(buildTeams({ cores: chosen, threats, usageRanking }, 3));
       setSel(0);
+      setKeep([]); setHistory({}); setReviseMsg(''); setReplaced([]);
       setBusy(false);
     }, 10);
   };
@@ -181,10 +189,41 @@ export function BuilderView({ threats, usageRanking, onUseTeam, samples }: Props
     setResults(results.map((r, k) => (k === sel ? { ...r, picks } : r)));
   };
 
+  const selectTab = (k: number) => { setSel(k); setKeep([]); setReviseMsg(''); setReplaced([]); };
+  const preview = useMemo(
+    () => (result && request.trim() ? parseRevision(request, result.picks.map((p) => p.set.member)) : undefined),
+    [request, result],
+  );
+  const revise = () => {
+    if (!result) return;
+    setBusy(true);
+    setTimeout(() => {
+      const out = reviseTeam(result, keep, request, threats, usageRanking);
+      setBusy(false);
+      if (!out.result) { setReviseMsg(out.message ?? ''); return; }
+      setHistory({ ...history, [sel]: [...(history[sel] ?? []), result] });
+      setResults(results.map((r, k) => (k === sel ? out.result! : r)));
+      const newCount = out.result.picks.length - (result.picks.length - out.replaced.length);
+      setReplaced(out.result.picks.map((_, i) => i).slice(out.result.picks.length - newCount));
+      const nameOf = (m: TeamMember) => (megaFormFor(SPECIES[m.speciesId], m.itemId) ?? SPECIES[m.speciesId])?.ko;
+      const parts: string[] = [];
+      if (out.replaced.length) parts.push(`${out.replaced.length}자리를 다시 골랐습니다: ${out.replaced.map((i) => nameOf(result.picks[i].set.member)).join(', ')} → ${out.result.picks.slice(out.result.picks.length - newCount).map((p) => nameOf(p.set.member)).join(', ')}`);
+      if (out.demega?.length) parts.push(`${out.demega.map((i) => SPECIES[result.picks[i].set.member.speciesId]?.ko).join(', ')}: 메가진화 없는 세트로 바꿨습니다`);
+      setReviseMsg(parts.join(' · '));
+      setKeep([]);
+    }, 10);
+  };
+  const undo = () => {
+    const h = history[sel];
+    if (!h?.length) return;
+    setResults(results.map((r, k) => (k === sel ? h[h.length - 1] : r)));
+    setHistory({ ...history, [sel]: h.slice(0, -1) });
+    setKeep([]); setReplaced([]); setReviseMsg('수정 전으로 되돌렸습니다.');
+  };
+
   const megaNames = result?.picks
     .map((p) => SPECIES[p.set.member.speciesId] && megaFormFor(SPECIES[p.set.member.speciesId], p.set.member.itemId))
     .filter(Boolean).map((f) => f!.ko) ?? [];
-  const coreCount = chosen.length;
 
   return (
     <div className="view">
@@ -232,9 +271,9 @@ export function BuilderView({ threats, usageRanking, onUseTeam, samples }: Props
         <section>
           <div className="result-tabs" role="tablist">
             {results.map((r, k) => (
-              <button key={k} role="tab" aria-selected={k === sel} className={k === sel ? 'active' : ''} onClick={() => setSel(k)}>
+              <button key={k} role="tab" aria-selected={k === sel} className={k === sel ? 'active' : ''} onClick={() => selectTab(k)}>
                 <span className="rt-title">파티 {String.fromCharCode(65 + k)} <span className="rt-score">환경 대응 {scores[k]}점</span></span>
-                <span className="rt-names">{r.picks.slice(coreCount).map((p) => SPECIES[p.set.member.speciesId]?.ko).join(' · ')}</span>
+                <span className="rt-names">{r.picks.filter((p) => !p.isCore).map((p) => SPECIES[p.set.member.speciesId]?.ko).join(' · ')}</span>
               </button>
             ))}
           </div>
@@ -252,7 +291,20 @@ export function BuilderView({ threats, usageRanking, onUseTeam, samples }: Props
           </div>
           <div className="cards">
             {result.picks.map((p, i) => (
-              <SetCard key={`${sel}-${i}`} member={p.set.member} role={p.set.role}>
+              <SetCard
+                key={`${sel}-${i}-${p.set.member.speciesId}`}
+                member={p.set.member}
+                role={p.set.role}
+                className={`${keep[i] === false ? 'to-change' : ''} ${replaced.includes(i) ? 'fresh' : ''}`}
+                head={
+                  <button
+                    className={`chip keep-toggle ${keep[i] === false ? 'on' : ''}`}
+                    aria-pressed={keep[i] === false}
+                    title="다시 짤 때 이 포켓몬을 바꿀지 정합니다"
+                    onClick={() => { const next = result.picks.map((_, k) => keep[k] !== false); next[i] = !next[i]; setKeep(next); }}
+                  >{keep[i] === false ? '바꾸기 ✓' : '바꾸기'}</button>
+                }
+              >
                 <ul className="reasons">
                   {p.reasons.map((r, k) => <li key={k}>{r}</li>)}
                 </ul>
@@ -267,6 +319,35 @@ export function BuilderView({ threats, usageRanking, onUseTeam, samples }: Props
                 <MemberDetail member={p.set.member} threats={threats} />
               </SetCard>
             ))}
+          </div>
+          <div className="revise">
+            <h3>일부만 수정하기</h3>
+            <p className="muted small">
+              바꾸고 싶은 포켓몬의 「바꾸기」를 누르거나, 원하는 내용을 적어 주세요. 나머지 포켓몬은 세트까지 그대로 두고 바꿀 자리만 다시 고릅니다.
+              요청만 적으면 파티에 덜 보탬이 되는 자리부터 바꿉니다.
+            </p>
+            <textarea
+              rows={3}
+              value={request}
+              placeholder="예: 아머까오 빼고 물 타입 하나 넣어줘. 땅 공격 받아 줄 포켓몬이랑 선공기 있었으면 좋겠고, 메가는 하나만."
+              onChange={(e) => setRequest(e.target.value)}
+            />
+            {preview && preview.understood.length > 0 && (
+              <div className="understood">
+                <span className="muted small">이렇게 반영할게요</span>
+                {preview.understood.map((x) => <span key={x} className="chip static">{x}</span>)}
+              </div>
+            )}
+            {preview && request.trim() && preview.understood.length === 0 && (
+              <p className="muted small">아직 반영할 내용을 찾지 못했습니다. 포켓몬 이름 + 빼/넣어, 「○○ 타입」, 「○○ 약점·받아 줄」, 선공기·회복·유턴·스텔스록·스카프, 메가 하나만, 비·트릭룸 같은 구성, 「○○ 잡을」을 적어 보세요.</p>
+            )}
+            <div className="buttons">
+              <button className="primary" disabled={busy || (!request.trim() && !keep.some((k) => k === false))} onClick={revise}>
+                {busy ? '다시 짜는 중…' : `다시 짜기${keep.filter((k) => k === false).length ? ` (${keep.filter((k) => k === false).length}자리)` : ''}`}
+              </button>
+              {(history[sel]?.length ?? 0) > 0 && <button onClick={undo}>되돌리기</button>}
+            </div>
+            {reviseMsg && <p className="ok small">{reviseMsg}</p>}
           </div>
           <p className="muted small">세트는 Showdown Champions 데이터와 기술 위력·타입 범위로 자동 구성한 기본형입니다. 분석 탭에서 기술·도구·SP를 바꿀 수 있습니다.</p>
         </section>

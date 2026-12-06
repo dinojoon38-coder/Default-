@@ -3,7 +3,7 @@ import { battleForm, calcStats, type TeamMember } from '../lib/team';
 import { ROLE_KO } from '../lib/sets';
 import { TypeBadge } from './Panels';
 
-export function SetCard({ member, role, children }: { member: TeamMember; role?: string; children?: React.ReactNode }) {
+export function SetCard({ member, role, children, head, className }: { member: TeamMember; role?: string; children?: React.ReactNode; head?: React.ReactNode; className?: string }) {
   const base = SPECIES[member.speciesId];
   const form = battleForm(member) ?? base;
   if (!base || !form) return null;
@@ -11,11 +11,12 @@ export function SetCard({ member, role, children }: { member: TeamMember; role?:
   const nature = NATURES[member.natureId];
   const sp = STAT_IDS.filter((s) => member.sp[s] > 0).map((s) => `${STAT_KO[s]} ${member.sp[s]}`).join(' · ');
   return (
-    <div className="card">
+    <div className={`card ${className ?? ''}`}>
       <div className="card-head">
         <strong>{form.ko}</strong>
         {form !== base && <span className="mega">MEGA</span>}
         {role && <span className="role-chip">{ROLE_KO[role] ?? role}</span>}
+        {head}
       </div>
       <div className="types">{form.types.map((t) => <TypeBadge key={t} type={t} />)}</div>
       <dl className="set">

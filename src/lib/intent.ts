@@ -1,8 +1,9 @@
 // 핵심 포켓몬을 "왜 쓰고 싶은지" 적은 글을 구성 조건으로 바꿉니다.
 // 키워드 기반이며, 이해한 내용을 목록으로 돌려줘 화면에 보여 줍니다.
 import {
-  ABILITIES, ITEMS, MOVES, SELECTABLE_SPECIES, SPECIES, findAbility, learnset, megaFormFor, normalize, toID,
+  ABILITIES, ITEMS, MOVES, SELECTABLE_SPECIES, SPECIES, TYPE_KO, findAbility, learnset, megaFormFor, normalize, toID, type TypeName,
 } from './dex';
+import type { TeamMember } from './team';
 
 export type Style = 'rain' | 'sun' | 'sand' | 'snow' | 'trickroom' | 'offense' | 'balance' | 'stall';
 
@@ -149,4 +150,110 @@ export function mergeIntents(intents: Intent[]): { styles: Style[]; targets: str
     styles: [...new Set(intents.flatMap((i) => i.styles))],
     targets: [...new Set(intents.flatMap((i) => i.targets))],
   };
+}
+
+// ---------- 추천 파티 수정 요청 ----------
+
+export type WantTag = 'hazard' | 'removal' | 'pivot' | 'recovery' | 'priority' | 'scarf' | 'speedControl' | 'setup' | 'physical' | 'special';
+
+export const WANT_TAG_KO: Record<WantTag, string> = {
+  hazard: '설치기(스텔스록 등)', removal: '설치기 제거', pivot: '교체 기술(유턴·볼트체인지)', recovery: '회복 기술',
+  priority: '선공기', scarf: '구애스카프', speedControl: '스피드 컨트롤', setup: '랭크업 에이스',
+  physical: '물리 어태커', special: '특수 어태커',
+};
+
+const TAG_WORDS: Record<WantTag, string[]> = {
+  hazard: ['스텔스록', '스텔록', '압정', '설치기', '독압정'],
+  removal: ['고속스핀', '안개제거', '설치기 제거', '청소'],
+  pivot: ['유턴', '볼트체인지', '퀵턴', '교체기', '교체 기술', '피벗'],
+  recovery: ['회복'],
+  priority: ['선공기', '선제기'],
+  scarf: ['스카프'],
+  speedControl: ['스피드 컨트롤', '스피드 조절', '전기자석파', '스피드 싸움'],
+  setup: ['랭크업', '칼춤', '용의춤', '용춤', '나비춤', '에이스'],
+  physical: ['물리 어태커', '물리 공격', '물리형', '물리 딜러'],
+  special: ['특수 어태커', '특수 공격', '특수형', '특수 딜러'],
+};
+
+export interface Revision {
+  /** 지금 파티에서 빼거나 바꿀 포켓몬 (speciesId) */
+  remove: string[];
+  /** 새로 넣을 포켓몬 */
+  add: string[];
+  /** 파티에 있으면 좋겠는 타입 */
+  types: TypeName[];
+  /** 반감 이하로 받아 줄 포켓몬이 필요한 타입 */
+  resist: TypeName[];
+  tags: WantTag[];
+  /** 메가 후보 최대 수 */
+  maxMega?: number;
+  styles: Style[];
+  targets: string[];
+  understood: string[];
+}
+
+const REMOVE_WORDS = ['빼', '바꿔', '바꾸', '교체', '말고', '대신', '제외', '싫', '없애', '내리'];
+const ADD_WORDS = ['넣', '추가', '쓰고', '써줘', '써 줘', '포함', '데려'];
+
+/** 추천받은 파티(members)를 고치는 요청글 해석 */
+export function parseRevision(text: string, members: TeamMember[]): Revision {
+  const r: Revision = { remove: [], add: [], types: [], resist: [], tags: [], styles: [], targets: [], understood: [] };
+  const t = text.trim().replace(/\s+/g, ' ');
+  if (!t) return r;
+  const n = normalize(t);
+  const u = r.understood;
+  const inTeam = new Map<string, string>(); // baseSpecies -> speciesId
+  for (const m of members) { const s = SPECIES[m.speciesId]; if (s) inTeam.set(s.baseSpecies, m.speciesId); }
+
+  // 포켓몬 이름: 긴 이름부터 (메가 폼 이름 포함)
+  const named = new Set<string>();
+  const candidates = [...SELECTABLE_SPECIES, ...Object.values(SPECIES).filter((s) => s.mega)].sort((a, b) => b.ko.length - a.ko.length);
+  let rest = n;
+  for (const s of candidates) {
+    const key = normalize(s.ko);
+    if (key.length < 2) continue;
+    const at = rest.indexOf(key);
+    if (at < 0) continue;
+    rest = rest.slice(0, at) + '#'.repeat(key.length) + rest.slice(at + key.length);
+    const after = n.slice(at + key.length, at + key.length + 10);
+    const base = s.baseSpecies;
+    if (named.has(base)) continue;
+    named.add(base);
+    const current = inTeam.get(base);
+    if (current && REMOVE_WORDS.some((w) => after.includes(normalize(w)))) { r.remove.push(current); u.push(`${s.ko} 빼기`); continue; }
+    if (!current && ADD_WORDS.some((w) => after.includes(normalize(w)))) {
+      const id = s.mega ? (SPECIES[toID(base)]?.id ?? s.id) : s.id;
+      r.add.push(id);
+      u.push(`${s.ko} 넣기`);
+    }
+  }
+
+  // 타입: "물 타입 추가" / "땅 약점" "땅 받아"
+  for (const [type, ko] of Object.entries(TYPE_KO) as [TypeName, string][]) {
+    if (new RegExp(`(?:^|[^가-힣])${ko}\\s*(?:타입\\s*)?(?:기술\\s*)?(?:약점|받|견제|막)`).test(t)) {
+      r.resist.push(type); u.push(`${ko} 공격을 받아 줄 포켓몬`);
+    } else if (new RegExp(`(?:^|[^가-힣])${ko}\\s*(?:타입|포켓몬)`).test(t)) {
+      r.types.push(type); u.push(`${ko} 타입 포켓몬`);
+    }
+  }
+
+  // 역할
+  for (const [tag, words] of Object.entries(TAG_WORDS) as [WantTag, string[]][]) {
+    if (has(t, words)) { r.tags.push(tag); u.push(WANT_TAG_KO[tag]); }
+  }
+
+  // 메가 수
+  if (has(t, ['메가 없이', '메가없이', '노메가', '메가 빼', '메가진화 없이', '메가는 빼', '메가 안 ', '메가는 없이'])) { r.maxMega = 0; u.push('메가진화 없이'); }
+  else if (/메가(?:진화)?\s*(?:는|은|를|도|가)?\s*(하나|한\s*마리|1\s*마리|1개|1)/.test(t)) { r.maxMega = 1; u.push('메가 후보 1마리'); }
+  else if (/메가(?:진화)?\s*(?:는|은|를|도|가)?\s*(둘|두\s*마리|2\s*마리|2)/.test(t)) { r.maxMega = 2; u.push('메가 후보 2마리'); }
+
+  // 파티 스타일·대응 상대 (기존 해석 재사용)
+  for (const [style, words] of Object.entries(STYLE_WORDS) as [Style, string[]][]) {
+    if (has(t, words)) { r.styles.push(style); u.push(STYLE_KO[style]); }
+  }
+  const targets = findTargets(t, '');
+  r.targets = targets.ids.filter((id) => !r.add.includes(id) && !inTeam.has(SPECIES[id]?.baseSpecies ?? ''));
+  const tNames = r.targets.map((id) => SPECIES[id]?.ko);
+  if (tNames.length) u.push(`특히 대응할 상대: ${tNames.join(', ')}`);
+  return r;
 }
