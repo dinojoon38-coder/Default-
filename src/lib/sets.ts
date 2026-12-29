@@ -112,7 +112,9 @@ function chooseMoves(form: Species, base: Species, role: string, pool: string[],
       }
       if (IN('hazard', m.id) && chosen.some((c) => IN('hazard', c.id))) return -1;
       if (IN('status', m.id) && chosen.some((c) => IN('status', c.id))) return -1;
-      const statusCount = chosen.filter((c) => c.category === 'Status').length;
+      // 잠자기 + 잠꼬대는 한 묶음으로 봄
+      if (m.id === 'sleeptalk') return chosen.some((c) => c.id === 'rest') ? 80 : -1;
+      const statusCount = chosen.filter((c) => c.category === 'Status' && c.id !== 'sleeptalk').length;
       const statusCap = attacksOnly ? 0 : isSupport ? 3 : isSetupRole ? 2 : 1;
       if (statusCount >= statusCap) return -1;
       if (!isSupport && !isSetupRole) v *= 0.7;
@@ -223,7 +225,11 @@ function makeSet(speciesId: string, opts: SetOptions): GeneratedSet | undefined 
   if (role === 'Fast Support' && form.baseStats.spe < 80) role = 'Bulky Support';
   // 랭크업 역할에서 쓸 랭크업 기술이 후보에 없으면 배울 수 있는 기술 전체에서 찾음
   if (role.includes('Setup') && !pool.some((id) => IN('setup', id))) pool = learnset(speciesId);
-  const moveIds = chooseMoves(form, base, role, [...new Set([...pool, ...locked])], locked, !!fixedItem?.startsWith('choice'));
+  let moveIds = chooseMoves(form, base, role, [...new Set([...pool, ...locked])], locked, !!fixedItem?.startsWith('choice'));
+  // 후보만으로 4개가 안 차면 배울 수 있는 기술로 나머지를 채움
+  if (moveIds.length < 4) {
+    moveIds = chooseMoves(form, base, role, [...new Set([...moveIds, ...pool, ...learnset(speciesId)])], moveIds, !!fixedItem?.startsWith('choice'));
+  }
   // 랭크업 역할인데 랭크업 기술이 없으면 일반 어태커로
   if (role.includes('Setup') && !moveIds.some((id) => IN('setup', id))) {
     role = form.baseStats.spe >= 80 ? 'Fast Attacker' : 'Bulky Attacker';

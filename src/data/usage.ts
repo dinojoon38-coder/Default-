@@ -10,15 +10,17 @@ export interface UsageSnapshot {
 
 export const USAGE_MD: UsageSnapshot = {
   label: '시즌 9 · M-D 싱글 사용률',
-  snapshot: '2026-12-04',
+  snapshot: '2026-12-29',
   sources: [
-    { name: 'Yodams', url: 'https://pokemon.yodams.com/en/stats/single', note: '1~15위, 18위' },
-    { name: 'Champions Battle Data', url: 'https://championsbattledata.com/rankings/most-used-singles/', note: '16~17위' },
+    { name: 'Champions Battle Data', url: 'https://championsbattledata.com/rankings/most-used-singles/', note: '1~30위 (12/29 14:15 UTC 집계)' },
+    { name: 'Yodams', url: 'https://pokemon.yodams.com/en/stats/single', note: '교차 확인 (12/29 03:00 집계)' },
   ],
   ranking: [
-    'primarina', 'garchomp', 'heatran', 'golisopod', 'latios',
-    'rillaboom', 'salamence', 'hippowdon', 'mimikyu', 'latias',
-    'meowscarada', 'archaludon', 'basculegion', 'gliscor', 'dragonite',
-    'lucario', 'charizard', 'corviknight',
+    'primarina', 'garchomp', 'golisopod', 'salamence', 'heatran',
+    'archaludon', 'meowscarada', 'dragonite', 'hippowdon', 'latios',
+    'lucario', 'mimikyu', 'corviknight', 'rillaboom', 'basculegion',
+    'charizard', 'gengar', 'metagross', 'latias', 'gyarados',
+    'gholdengo', 'gliscor', 'regieleki', 'greninjabond', 'cinderace',
+    'baxcalibur', 'dondozo', 'aegislash', 'rotomwash', 'rotomheat',
   ],
 };

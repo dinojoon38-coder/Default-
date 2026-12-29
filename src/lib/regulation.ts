@@ -19,7 +19,7 @@ export const REGULATION = {
     '메가진화는 배틀당 1번만 할 수 있습니다.',
     `스탯 포인트는 능력치당 ${SP_PER_STAT}, 합계 ${SP_TOTAL}까지 줄 수 있습니다. 개체값은 모두 최대입니다.`,
   ],
-  source: 'Pokémon Showdown "[Gen 9 Champions] BSS Reg M-D" 포맷 (2026-12-03 소스 기준)',
+  source: 'Pokémon Showdown "[Gen 9 Champions] BSS Reg M-D" 포맷 (2026-12-27 소스 기준)',
 };
 
 export type Severity = 'error' | 'warning' | 'info';

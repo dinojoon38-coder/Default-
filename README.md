@@ -91,9 +91,9 @@ Pokémon Showdown(9세대·Champions 모드)의 계산 순서를 그대로 따�
 
 | 데이터 | 출처 |
 |---|---|
-| 참가 가능 포켓몬, 기술 습득, 도구, 기술 수치, 추천 기술 후보 | Pokémon Showdown `[Gen 9 Champions] BSS Reg M-D` (`data/mods/champions`, 2026-12-03 소스) |
+| 참가 가능 포켓몬, 기술 습득, 도구, 기술 수치, 추천 기술 후보 | Pokémon Showdown `[Gen 9 Champions] BSS Reg M-D` (`data/mods/champions`, 2026-12-27 소스) |
 | 한국어 이름 | PokeAPI CSV |
-| 사용률 순위 | Yodams(1~15위, 18위), Champions Battle Data(16~17위), 2026-12-04 |
+| 사용률 순위 | Champions Battle Data 1~30위 (Yodams로 교차 확인), 2026-12-29 |
 
 사용률은 앱의 **환경 분석 → 순위 편집**에서 바꿀 수 있고 브라우저에 저장됩니다.
 
