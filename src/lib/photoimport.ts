@@ -1,6 +1,6 @@
 // 파티 캡처 사진 → 파티. 사진 읽기는 Claude(sample)가 하고, 여기서는 읽은 결과를 앱 데이터로 바꿉니다.
 import {
-  ITEMS, NATURES, SPECIES, STAT_IDS, STAT_KO, findAbility, findItem, findMove, findNature, findSpecies, megaStonesFor, megaFormFor,
+  ITEMS, NATURES, SPECIES, STAT_IDS, STAT_KO, findAbility, findItem, findMove, findNature, findSpecies, megaStonesFor, megaFormFor, toID,
   type Nature, type Species, type StatID, type StatsTable,
 } from './dex';
 import { SP_PER_STAT, SP_TOTAL, calcStat, newMember, type TeamMember } from './team';
@@ -107,6 +107,27 @@ function natureOf(m: PhotoMon): Nature | undefined {
   return undefined;
 }
 
+/**
+ * 같은 포켓몬의 다른 폼 고르기 (사진에는 「야도킹」처럼 폼 이름이 안 나오는 경우가 많음):
+ * 실수치가 딱 맞는 폼 > 특성이 맞는 폼 > 읽은 그대로
+ */
+function pickForm(sp: Species, raw: PhotoMon): Species {
+  if (sp.mega) return sp;
+  const forms = Object.values(SPECIES).filter((s) => !s.mega && s.baseSpecies === sp.baseSpecies);
+  if (forms.length < 2) return sp;
+  const stats = cleanStats(raw.stats);
+  const nat = natureOf(raw);
+  const ab = raw.ability ? findAbility(String(raw.ability)) : undefined;
+  const hasAbility = (f: Species) => !!ab && f.abilities.some((a) => toID(a) === ab.id);
+  const score = (f: Species) => {
+    let v = f.id === sp.id ? 1 : 0;
+    if (hasAbility(f)) v += f.abilities.length === 1 ? 4 : 2; // 「유대변화」처럼 그 특성 전용 폼이면 더 높게
+    if (Object.keys(stats).length && spFromStats(f, stats, nat)?.exact) v += 4;
+    return v;
+  };
+  return forms.reduce((best, f) => (score(f) > score(best) ? f : best), sp);
+}
+
 /** 읽은 결과 → 파티 */
 export function membersFromPhoto(data: PhotoResult | PhotoMon[] | unknown): { team: TeamMember[]; warnings: string[]; name?: string } {
   const root = (Array.isArray(data) ? { pokemon: data } : (data ?? {})) as PhotoResult;
@@ -120,6 +141,7 @@ export function membersFromPhoto(data: PhotoResult | PhotoMon[] | unknown): { te
     if (!sp && raw.raw) sp = findSpecies(String(raw.raw));
     if (!sp) { warnings.push(`알아보지 못했거나 M-D에서 쓸 수 없는 포켓몬: "${label}"`); continue; }
     if (team.some((t) => SPECIES[t.speciesId]?.baseSpecies === sp!.baseSpecies)) { warnings.push(`${sp.ko}: 같은 포켓몬이 두 번 읽혀서 하나만 넣었어요.`); continue; }
+    sp = pickForm(sp, raw);
     const megaForm = sp.mega ? sp : undefined;
     const base = sp.mega ? findSpecies(sp.baseSpecies) ?? sp : sp;
     const m = newMember(base.id);
@@ -190,8 +212,9 @@ export function photoPrompt(count: number): string {
     `These ${count > 1 ? `${count} images are screenshots` : 'image is a screenshot'} of ONE team in the game Pokémon Champions (level 50 singles; Korean, Japanese or English UI).`,
     'A team may be spread over several screenshots (summary screen plus per-Pokémon detail screens): merge them, one entry per Pokémon, at most 6, in team order.',
     'For each Pokémon read what is visible and give standard ENGLISH names as Pokémon Showdown writes them (e.g. "Garchomp", "Choice Scarf", "Rough Skin", "Earthquake"). If it is clearly Mega-evolved, use the Mega name (e.g. "Garchomp-Mega").',
-    'Also copy the on-screen species name exactly into "raw".',
-    `Stats: Champions uses Stat Points (SP, 0-32 per stat, at most 66 total). If SP numbers are shown, put them in "sp". If only the actual stat values are shown, put those in "stats". Stat keys: ${statList}.`,
+    'Also copy the on-screen species name exactly into "raw". The screen often shows only the base name for regional or special forms: decide the form from the type icons next to the name and the ability (e.g. 야도킹 with Poison and Psychic icons is "Slowking-Galar"; 개굴닌자 with 유대변화 is "Greninja-Bond").',
+    'In the status view each stat row shows the actual stat value and then the SP (the number after the bar). A red up-arrow next to a stat name marks the stat the nature raises, a blue down-arrow the one it lowers: give them as "plus" and "minus" when the nature name is not written.',
+    `Stats: Champions uses Stat Points (SP, 0-32 per stat, at most 66 total). Put SP numbers in "sp" and actual stat values in "stats" (give both when both are visible). Stat keys: ${statList}.`,
     'Nature: give its English name if shown. If only shown by colored stat names or arrows, give "plus" and "minus" with the stat keys instead.',
     'Leave out any field you cannot read. Do not guess moves, items or numbers that are not visible.',
     'Reply with only JSON of this shape:',

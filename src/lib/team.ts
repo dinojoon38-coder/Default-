@@ -96,6 +96,8 @@ function parseHeader(line: string) {
   }
   rest = rest.trim().replace(/\s*\((M|F)\)$/, '');
   const nick = rest.match(/^(.*)\s+\(([^()]+)\)$/);
+  // 「개굴닌자 (유대변화)」처럼 괄호가 폼 이름이면 통째로, 「별명 (포켓몬)」이면 괄호 안
+  if (nick && findSpecies(rest.trim()) && !findSpecies(nick[2].trim())) return { species: rest.trim(), item };
   return { species: (nick ? nick[2] : rest).trim(), item };
 }
 

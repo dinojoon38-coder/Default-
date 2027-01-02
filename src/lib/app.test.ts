@@ -576,3 +576,38 @@ describe('사진으로 파티 넣기', () => {
     expect(photoPrompt(2)).toContain('JSON');
   });
 });
+
+describe('실제 캡처 (팀 7)', () => {
+  // 게임 「능력」·「스테이터스」 화면 두 장에서 읽은 값. 종은 사진에 나온 기본 이름만 줌
+  const shot = { name: '팀 7', pokemon: [
+    { species: 'Dragapult', item: 'Choice Band', ability: 'Infiltrator', plus: 'atk', minus: 'spa', sp: { hp: 0, atk: 32, def: 0, spa: 0, spd: 2, spe: 32 }, stats: { hp: 163, atk: 189, def: 95, spa: 108, spd: 97, spe: 194 }, moves: ['Dragon Darts', 'U-turn', 'Phantom Force', 'Sucker Punch'] },
+    { species: 'Corviknight', item: 'Sitrus Berry', ability: 'Pressure', plus: 'def', minus: 'spe', sp: { hp: 32, def: 32, spd: 2 }, stats: { hp: 205, atk: 107, def: 172, spa: 73, spd: 107, spe: 78 }, moves: ['U-turn', 'Body Press', 'Iron Defense', 'Roost'] },
+    { species: 'Greninja', raw: '개굴닌자', item: 'Greninjite', ability: 'Battle Bond', plus: 'spe', minus: 'atk', stats: { hp: 149, atk: 103, def: 87, spa: 155, spd: 91, spe: 191 }, moves: ['물수리검', '악의파동', '냉동빔', '풀묶기'] },
+    { species: 'Primarina', item: 'Assault Vest', ability: 'Torrent', plus: 'def', minus: 'spe', sp: { hp: 32, def: 20, spa: 14 }, moves: ['Flip Turn', 'Sparkling Aria', 'Moonblast', 'Aqua Jet'] },
+    { species: 'Slowking', raw: '야도킹', item: 'Leftovers', ability: 'Regenerator', plus: 'spd', minus: 'spe', stats: { hp: 201, atk: 85, def: 109, spa: 130, spd: 171, spe: 45 }, moves: ['Slack Off', 'Chilly Reception', 'Toxic', 'Flamethrower'] },
+    { species: 'Pyroar', item: 'Pyroarite', ability: 'Unnerve', plus: 'spe', minus: 'atk', sp: { def: 2, spa: 32, spe: 32 }, moves: ['Flamethrower', 'Scorching Sands', 'Overheat', 'Yawn'] },
+  ] };
+  it('폼을 능력치·특성으로 고르고, 모든 실수치가 화면과 같음', () => {
+    const { team, warnings, name } = membersFromPhoto(shot);
+    expect(name).toBe('팀 7');
+    expect(warnings).toEqual([]);
+    expect(team.map((m) => m.speciesId)).toEqual(['dragapult', 'corviknight', 'greninjabond', 'primarina', 'slowkinggalar', 'pyroar']);
+    expect(team.map((m) => m.natureId)).toEqual(['adamant', 'relaxed', 'timid', 'relaxed', 'sassy', 'timid']);
+    expect(team[2].sp).toMatchObject({ hp: 2, atk: 0, spa: 32, spe: 32 });
+    expect(team[4].sp).toMatchObject({ hp: 31, def: 9, spd: 26 });
+    const sp = SPECIES;
+    const c = (i: number) => Object.values(calcStatsT(sp[team[i].speciesId], team[i]));
+    expect(c(0)).toEqual([163, 189, 95, 108, 97, 194]);
+    expect(c(3)).toEqual([187, 94, 125, 160, 136, 72]);
+    expect(c(5)).toEqual([161, 79, 94, 161, 86, 173]);
+  });
+  it('한국어 텍스트로 내보내고 다시 가져와도 같음 (「개굴닌자 (유대변화)」 같은 폼 이름)', () => {
+    const { team } = membersFromPhoto(shot);
+    const back = importTeam(exportTeam(team, 'ko'));
+    expect(back.warnings).toEqual([]);
+    expect(back.team).toEqual(team);
+    // 별명 형식은 그대로
+    expect(importTeam('번개 (Garchomp) @ Choice Scarf\n- Earthquake').team[0].speciesId).toBe('garchomp');
+  });
+});
+import { calcStats as calcStatsT } from './team';
