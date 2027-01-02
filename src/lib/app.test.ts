@@ -541,3 +541,38 @@ describe('파티 저장', () => {
     expect(loadParties([{ id: 'x', members: [] }, 3, { name: 'no id' }])).toHaveLength(1);
   });
 });
+import { membersFromPhoto, photoPrompt } from './photoimport';
+
+describe('사진으로 파티 넣기', () => {
+  it('영어 이름·SP를 그대로 넣고, 메가 이름이면 메가스톤을 채움', () => {
+    const { team, warnings } = membersFromPhoto({ name: '대회용', pokemon: [
+      { species: 'Garchomp-Mega', raw: '메가한카리아스', ability: 'Rough Skin', nature: 'Jolly', sp: { hp: 2, atk: 32, spe: 32 }, moves: ['Earthquake', 'Outrage', 'Stone Edge', 'Fire Fang'] },
+      { species: 'Corviknight', item: 'Leftovers', nature: 'Impish', sp: { HP: 32, Def: 32, SpD: 2 }, moves: ['Brave Bird', 'Roost', 'U-turn', 'Body Press'] },
+    ] });
+    expect(team.map((m) => m.speciesId)).toEqual(['garchomp', 'corviknight']);
+    expect(team[0].itemId).toBe('garchompite');
+    expect(team[0].sp).toMatchObject({ hp: 2, atk: 32, spe: 32 });
+    expect(team[1].sp).toMatchObject({ hp: 32, def: 32, spd: 2 });
+    expect(team[1].moveIds).toEqual(['bravebird', 'roost', 'uturn', 'bodypress']);
+    expect(warnings).toEqual([]);
+  });
+  it('영어 이름이 틀려도 한국어 원문으로 찾고, 능력치만 있으면 SP·성격을 역산', () => {
+    // 한카리아스 명랑 H2 A32 S32 → 185 / 182 / 115 / 90 / 105 / 169
+    const { team, warnings } = membersFromPhoto([
+      { species: 'Garchompp', raw: '한카리아스', stats: { hp: 185, atk: 182, def: 115, spa: 90, spd: 105, spe: 169 }, moves: ['지진'] },
+    ]);
+    expect(team[0].speciesId).toBe('garchomp');
+    expect(team[0].natureId).toBe('jolly');
+    expect(team[0].sp).toMatchObject({ hp: 2, atk: 32, def: 0, spa: 0, spd: 0, spe: 32 });
+    expect(warnings.some((w) => w.includes('추정'))).toBe(true);
+    expect(warnings.some((w) => w.includes('1개만'))).toBe(true);
+  });
+  it('성격이 색으로만 보이면 오른/내린 능력치로 성격을 찾음, 못 읽은 포켓몬은 안내', () => {
+    const { team, warnings } = membersFromPhoto({ pokemon: [{ species: 'Primarina', plus: 'spa', minus: 'atk' }, { species: 'Notamon' }] });
+    expect(team[0].natureId).toBe('modest');
+    expect(team).toHaveLength(1);
+    expect(warnings.some((w) => w.includes('Notamon'))).toBe(true);
+    expect(membersFromPhoto(null).team).toEqual([]);
+    expect(photoPrompt(2)).toContain('JSON');
+  });
+});

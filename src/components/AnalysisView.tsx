@@ -7,6 +7,7 @@ import { MemberDetail } from './MemberDetail';
 import { SPECIES } from '../lib/dex';
 import { SampleChips, SampleManager, type SampleProps } from './SampleManager';
 import { PartyShelf, type PartyProps } from './PartyShelf';
+import { PhotoImport } from './PhotoImport';
 import { cloneMember } from '../lib/samples';
 import { CoverageGrid, DefenseTable, FeedbackList, IssueList, MatchupTable } from './Panels';
 import { SpeedTiers } from './SpeedTiers';
@@ -138,6 +139,7 @@ export function AnalysisView({ team, setTeam, threats, usageRanking, samples, on
         </div>
         {copied && <p className="ok small">{copied}</p>}
         <PartyShelf {...partyProps} team={team} setTeam={setTeam} />
+        <PhotoImport {...partyProps} team={team} setTeam={setTeam} />
         {samples.length > 0 && (
           <div className="presets">
             <SampleChips samples={samples} onPick={putSample} label={team.some((x) => !x) ? '빈 칸에 샘플 넣기' : '빈 칸이 없습니다'} />

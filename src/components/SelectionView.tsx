@@ -9,6 +9,7 @@ import { battleForm, type TeamMember } from '../lib/team';
 import { pctRange } from '../lib/format';
 import { SpeciesPicker } from './SpeciesPicker';
 import { PartyShelf, type PartyProps } from './PartyShelf';
+import { PhotoImport } from './PhotoImport';
 import type { Slots } from '../lib/parties';
 
 interface Props extends PartyProps {
@@ -79,6 +80,7 @@ export function SelectionView({ team, slots, setTeam, threats, samples, onEditTe
         </p>
         <h3>내 파티</h3>
         <PartyShelf {...partyProps} team={slots} setTeam={setTeam} compact />
+        <PhotoImport {...partyProps} team={slots} setTeam={setTeam} collapsed />
         <div className="my-party">
           {team.map((m, i) => <span key={i} className="chip static">{nameOf(m)}{m.itemId ? <span className="muted small"> · {ITEMS[m.itemId]?.ko ?? m.itemId}</span> : null}</span>)}
           {team.length === 0 && <span className="muted small">비어 있어요.</span>}
