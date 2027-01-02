@@ -6,6 +6,7 @@ import { MemberEditor } from './MemberEditor';
 import { MemberDetail } from './MemberDetail';
 import { SPECIES } from '../lib/dex';
 import { SampleChips, SampleManager, type SampleProps } from './SampleManager';
+import { PartyShelf, type PartyProps } from './PartyShelf';
 import { cloneMember } from '../lib/samples';
 import { CoverageGrid, DefenseTable, FeedbackList, IssueList, MatchupTable } from './Panels';
 import { SpeedTiers } from './SpeedTiers';
@@ -14,14 +15,14 @@ import { RevisePanel } from './RevisePanel';
 import { STYLE_KO } from '../lib/intent';
 import { generateSet } from '../lib/sets';
 
-interface Props extends SampleProps {
+interface Props extends SampleProps, PartyProps {
   team: (TeamMember | undefined)[];
   setTeam: (t: (TeamMember | undefined)[]) => void;
   threats: ThreatInfo[];
   usageRanking: string[];
 }
 
-export function AnalysisView({ team, setTeam, threats, usageRanking, samples, onSave, onChange }: Props) {
+export function AnalysisView({ team, setTeam, threats, usageRanking, samples, onSave, onChange, ...partyProps }: Props) {
   const putSample = (m: TeamMember) => {
     const i = team.findIndex((x) => !x);
     if (i < 0) return;
@@ -136,6 +137,7 @@ export function AnalysisView({ team, setTeam, threats, usageRanking, samples, on
           </div>
         </div>
         {copied && <p className="ok small">{copied}</p>}
+        <PartyShelf {...partyProps} team={team} setTeam={setTeam} />
         {samples.length > 0 && (
           <div className="presets">
             <SampleChips samples={samples} onPick={putSample} label={team.some((x) => !x) ? '빈 칸에 샘플 넣기' : '빈 칸이 없습니다'} />

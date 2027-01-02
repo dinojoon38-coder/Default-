@@ -506,3 +506,38 @@ describe('배틀 데이터 (빠른 검색)', () => {
   });
 });
 import { NATURES as NATURES_T } from './dex';
+import { loadParties, matchingParty, newParty, overwriteParty, partyName, partySlots } from './parties';
+
+describe('파티 저장', () => {
+  const a = generateSet('garchomp')!.member;
+  const b = generateSet('corviknight')!.member;
+  const c = generateSet('primarina')!.member;
+  it('저장하고 그대로 불러옴 (6칸, 빈 칸 유지)', () => {
+    const team = [a, undefined, b];
+    const p = newParty(team);
+    expect(p.name).toBe(partyName(team));
+    expect(p.name).toContain(SPECIES.garchomp.ko);
+    expect(p.members).toHaveLength(6);
+    const back = partySlots(p);
+    expect(back).toHaveLength(6);
+    expect(back[0]?.speciesId).toBe('garchomp');
+    expect(back[1]).toBeUndefined();
+    expect(back[2]?.moveIds).toEqual(b.moveIds);
+    // 불러온 파티를 고쳐도 저장본은 그대로
+    back[0]!.moveIds[0] = 'splash';
+    expect(p.members[0]!.moveIds[0]).toBe(a.moveIds[0]);
+  });
+  it('지금 파티와 같은 저장 파티를 찾고, 덮어쓰기는 이름을 유지', () => {
+    const p1 = newParty([a, b], '내 주력');
+    const p2 = newParty([a, c]);
+    expect(matchingParty([p1, p2], [a, c])?.id).toBe(p2.id);
+    expect(matchingParty([p1, p2], [a, b, c])).toBeUndefined();
+    const o = overwriteParty(p1, [a, b, c]);
+    expect(o.name).toBe('내 주력');
+    expect(matchingParty([o], [a, b, c])?.id).toBe(p1.id);
+  });
+  it('망가진 저장값은 무시', () => {
+    expect(loadParties(null)).toEqual([]);
+    expect(loadParties([{ id: 'x', members: [] }, 3, { name: 'no id' }])).toHaveLength(1);
+  });
+});

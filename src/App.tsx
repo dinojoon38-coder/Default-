@@ -13,6 +13,8 @@ import { CalcView } from './components/CalcView';
 import { SelectionView } from './components/SelectionView';
 import { QuickSearch } from './components/QuickSearch';
 import { BATTLE_SOURCE } from './lib/battledata';
+import { loadParties, type SavedParty } from './lib/parties';
+import type { PartyProps } from './components/PartyShelf';
 
 type Tab = 'build' | 'analyze' | 'select' | 'search' | 'calc' | 'meta';
 const TABS: { id: Tab; label: string }[] = [
@@ -42,6 +44,14 @@ export default function App() {
     samples,
     onSave: (m: TeamMember) => setSamples([newSample(m), ...samples]),
     onChange: (next: Sample[]) => setSamples(next),
+  };
+  const [parties, setPartiesState] = useState<SavedParty[]>(() => loadParties(load<unknown>('md-parties', [])));
+  const [activePartyId, setActivePartyId] = useState<string | undefined>(() => load<string | null>('md-party-active', null) ?? undefined);
+  const partyProps: PartyProps = {
+    parties,
+    onPartiesChange: (next) => { setPartiesState(next); save('md-parties', next); },
+    activePartyId,
+    onActiveParty: (id) => { setActivePartyId(id); save('md-party-active', id ?? null); },
   };
   const [customRanking, setCustomRanking] = useState<string[] | null>(() => load<string[] | null>('md-usage', null));
 
@@ -94,9 +104,9 @@ export default function App() {
             onUseTeam={(t) => { setTeam([...t, ...Array(6).fill(undefined)].slice(0, 6)); go('analyze'); }}
           />
         )}
-        {tab === 'analyze' && <AnalysisView team={team} setTeam={setTeam} threats={threats} usageRanking={ranking} {...sampleActions} />}
+        {tab === 'analyze' && <AnalysisView team={team} setTeam={setTeam} threats={threats} usageRanking={ranking} {...sampleActions} {...partyProps} />}
         {tab === 'search' && <QuickSearch team={members} threats={threats} />}
-        {tab === 'select' && <SelectionView team={members} threats={threats} samples={samples} />}
+        {tab === 'select' && <SelectionView team={members} slots={team} setTeam={setTeam} threats={threats} samples={samples} {...partyProps} onEditTeam={() => go('analyze')} />}
         {tab === 'calc' && <CalcView team={members} threats={threats} {...sampleActions} />}
         {tab === 'meta' && (
           <MetaView

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { SPECIES } from '../lib/dex';
+import { ITEMS, SPECIES } from '../lib/dex';
 import type { ThreatInfo } from '../lib/analysis';
 import { generateSet } from '../lib/sets';
 import { sampleFor, type Sample } from '../lib/samples';
@@ -8,11 +8,17 @@ import { load, save } from '../lib/storage';
 import { battleForm, type TeamMember } from '../lib/team';
 import { pctRange } from '../lib/format';
 import { SpeciesPicker } from './SpeciesPicker';
+import { PartyShelf, type PartyProps } from './PartyShelf';
+import type { Slots } from '../lib/parties';
 
-interface Props {
+interface Props extends PartyProps {
   team: TeamMember[];
+  /** 편집 칸 6자리 (저장 파티 불러오기용) */
+  slots: Slots;
+  setTeam: (t: Slots) => void;
   threats: ThreatInfo[];
   samples: Sample[];
+  onEditTeam: () => void;
 }
 
 const nameOf = (m: TeamMember) => (battleForm(m) ?? SPECIES[m.speciesId])?.ko ?? m.speciesId;
@@ -30,7 +36,7 @@ function duelTitle(d: Duel) {
   return `${a}\n${b}\n${d.first === 'me' ? '내가 먼저 움직임' : d.first === 'opp' ? '상대가 먼저 움직임' : '동속'}`;
 }
 
-export function SelectionView({ team, threats, samples }: Props) {
+export function SelectionView({ team, slots, setTeam, threats, samples, onEditTeam, ...partyProps }: Props) {
   const [oppIds, setOppIds] = useState<(string | undefined)[]>(() => {
     const saved = load<(string | null)[]>('md-opp', []).map((x) => (x && SPECIES[x] ? x : undefined));
     return [...saved, ...Array(6).fill(undefined)].slice(0, 6);
@@ -71,7 +77,14 @@ export function SelectionView({ team, threats, samples }: Props) {
           1:1 대면마다 게임과 같은 데미지 계산으로 서로 몇 번 때려야 쓰러지는지와 누가 먼저 움직이는지(선공기 포함)를 따집니다.
           상대 세트는 「내 샘플」에 저장한 세트가 있으면 그것을, 없으면 예상 세트를 씁니다.
         </p>
-        {team.length < 3 && <p className="warn">「분석·피드백」 탭에서 내 파티를 3마리 이상 넣어 주세요.</p>}
+        <h3>내 파티</h3>
+        <PartyShelf {...partyProps} team={slots} setTeam={setTeam} compact />
+        <div className="my-party">
+          {team.map((m, i) => <span key={i} className="chip static">{nameOf(m)}{m.itemId ? <span className="muted small"> · {ITEMS[m.itemId]?.ko ?? m.itemId}</span> : null}</span>)}
+          {team.length === 0 && <span className="muted small">비어 있어요.</span>}
+          <button className="chip" onClick={onEditTeam}>편집하러 가기 →</button>
+        </div>
+        {team.length < 3 && <p className="warn">저장한 파티를 불러오거나 「분석·피드백」 탭에서 내 파티를 3마리 이상 넣어 주세요.</p>}
         <h3>상대 파티</h3>
         <div className="presets">
           <span className="muted small">사용률 상위</span>
