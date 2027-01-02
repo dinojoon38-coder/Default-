@@ -16,6 +16,7 @@ import { BATTLE_SOURCE } from './lib/battledata';
 import { loadParties, withSeeds, type SavedParty } from './lib/parties';
 import { SEED_PARTIES } from './data/seedParties';
 import { PartiesView } from './components/PartiesView';
+import { loadRecords, type BattleRecord } from './lib/battlelog';
 import type { PartyProps } from './components/PartyShelf';
 
 type Tab = 'build' | 'analyze' | 'parties' | 'select' | 'search' | 'calc' | 'meta';
@@ -62,6 +63,8 @@ export default function App() {
     activePartyId,
     onActiveParty: (id) => { setActivePartyId(id); save('md-party-active', id ?? null); },
   };
+  const [records, setRecordsState] = useState<BattleRecord[]>(() => loadRecords(load<unknown>('md-battles', [])));
+  const onRecordsChange = (next: BattleRecord[]) => { setRecordsState(next); save('md-battles', next); };
   const [customRanking, setCustomRanking] = useState<string[] | null>(() => load<string[] | null>('md-usage', null));
 
   useEffect(() => {
@@ -115,9 +118,9 @@ export default function App() {
           />
         )}
         {tab === 'analyze' && <AnalysisView team={team} setTeam={setTeam} threats={threats} usageRanking={ranking} {...sampleActions} {...partyProps} />}
-        {tab === 'parties' && <PartiesView {...partyProps} team={team} setTeam={setTeam} onGo={go} />}
+        {tab === 'parties' && <PartiesView {...partyProps} team={team} setTeam={setTeam} onGo={go} records={records} />}
         {tab === 'search' && <QuickSearch team={members} threats={threats} />}
-        {tab === 'select' && <SelectionView team={members} slots={team} setTeam={setTeam} threats={threats} samples={samples} {...partyProps} onEditTeam={() => go('analyze')} />}
+        {tab === 'select' && <SelectionView team={members} slots={team} setTeam={setTeam} threats={threats} samples={samples} {...partyProps} onEditTeam={() => go('analyze')} records={records} onRecordsChange={onRecordsChange} />}
         {tab === 'calc' && <CalcView team={members} threats={threats} {...sampleActions} />}
         {tab === 'meta' && (
           <MetaView

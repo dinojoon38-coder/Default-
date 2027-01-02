@@ -4,6 +4,7 @@ import { MOVES, SPECIES, josa } from './dex';
 import { bestHit, combatant, effectiveSpeed, faceOff, type Combatant, type DamageResult, type Field } from './damage';
 import { battleForm, type TeamMember } from './team';
 import { defaultCondition } from './samples';
+import { bringRate, leadAdj, leadRate, matchupAdj, tallyText, trioAdj, type Learned, type Tally } from './battlelog';
 
 export interface Duel {
   /** +2(매우 유리) ~ -2(매우 불리) */
@@ -21,6 +22,8 @@ export interface Duel {
   priorityBy?: 'me' | 'opp';
   /** 위협·날씨 등 자동 반영 내용 */
   notes?: string[];
+  /** 내 기록으로 고친 만큼 (계산 점수 + adj = score) */
+  learned?: { adj: number; tally: Tally; base: number };
 }
 
 /** 쓰러뜨리는 데 드는 기대 타수 (난수 n타면 실패 확률만큼 1타 추가) */
@@ -86,7 +89,9 @@ export interface Pick3 {
   answers: { opp: number; me: number; score: number }[];
   notes: string[];
   /** 점수 구성 */
-  breakdown: { avg: number; worst: number; spread: number; megaPenalty: number };
+  breakdown: { avg: number; worst: number; spread: number; megaPenalty: number; trio: number };
+  /** 기록에서 반영한 내용 */
+  history: string[];
 }
 
 export interface SelectionResult {
@@ -99,12 +104,37 @@ const isMegaHolder = (m: TeamMember) => {
   return !!s && battleForm(m)?.id !== s.id;
 };
 
-export function recommendSelection(mine: TeamMember[], opps: TeamMember[], field: Field = {}, count = 3): SelectionResult {
+export function recommendSelection(mine: TeamMember[], opps: TeamMember[], field: Field = {}, count = 3, learned?: Learned): SelectionResult {
   // 독구슬·독폭주처럼 상태 이상이 전제인 세트는 그 상태로 계산
   const withCond = (m: TeamMember) => combatant(m, defaultCondition(m, combatant(m)?.abilityId));
   const me = mine.map(withCond);
   const op = opps.map(withCond);
-  const matrix = me.map((a) => op.map((b) => (a && b ? duel(a, b, field) : { score: -2, first: 'tie' as const, text: '-' })));
+  const matrix: Duel[][] = me.map((a, i) => op.map((b, j) => {
+    const d: Duel = a && b ? duel(a, b, field) : { score: -2, first: 'tie', text: '-' };
+    // 내 기록 반영: 직접 적은 피드백과 판 결과로 이 대면 점수를 고침
+    const { adj, t: tally } = matchupAdj(learned, mine[i].speciesId, opps[j].speciesId);
+    if (tally && adj) {
+      const base = d.score;
+      d.score = Math.max(-2, Math.min(2, base + adj));
+      d.learned = { adj, tally, base };
+    }
+    return d;
+  }));
+
+  // 상대가 실제로 낼 확률 (기록이 없으면 모두 같게)
+  const weight = opps.map((o) => bringRate(learned, o.speciesId) ?? 0.5);
+  const leadP = opps.map((o) => leadRate(learned, o.speciesId));
+  const hasLeadData = leadP.some((x) => x !== undefined);
+  const wmean = (row: Duel[]) => row.reduce((a, d, j) => a + d.score * weight[j], 0) / Math.max(1e-9, weight.reduce((a, w) => a + w, 0));
+  const leadScore = (i: number) => {
+    let v = wmean(matrix[i]);
+    if (hasLeadData) {
+      const ps = leadP.map((p) => p ?? 1 / 6);
+      const tot = ps.reduce((a, p) => a + p, 0);
+      v = 0.5 * v + 0.5 * matrix[i].reduce((a, d, j) => a + d.score * ps[j], 0) / tot;
+    }
+    return v + leadAdj(learned, mine[i].speciesId).adj;
+  };
 
   const trios: number[][] = [];
   for (let i = 0; i < mine.length; i++)
@@ -116,27 +146,42 @@ export function recommendSelection(mine: TeamMember[], opps: TeamMember[], field
       const best = trio.reduce((b, i) => (matrix[i][o].score > matrix[b][o].score ? i : b), trio[0]);
       return { opp: o, me: best, score: matrix[best][o].score };
     });
-    const avg = answers.reduce((a, x) => a + x.score, 0) / Math.max(1, answers.length);
-    const worst = Math.min(...answers.map((x) => x.score));
+    const wsum = answers.reduce((a, x) => a + weight[x.opp], 0);
+    const avg = answers.reduce((a, x) => a + x.score * weight[x.opp], 0) / Math.max(1e-9, wsum);
+    // 가장 나쁜 대면: 거의 안 나오는 상대(확률 25% 미만)는 빼고 봄
+    const likely = answers.filter((x) => weight[x.opp] >= 0.25);
+    const worst = Math.min(...(likely.length ? likely : answers).map((x) => x.score));
     // 각 포켓몬이 여러 상대를 맡을 수 있는지 (한 마리에 몰리면 감점)
     const load = trio.map((i) => answers.filter((x) => x.me === i && x.score > 0).length);
     const spread = Math.min(...load) === 0 ? -0.15 : 0.1;
     const megas = trio.filter((i) => isMegaHolder(mine[i])).length;
     const megaPenalty = megas > 1 ? 0.4 * (megas - 1) : 0;
-    const score = avg + 0.35 * worst + spread - megaPenalty;
-    // 선봉: 상대 전체에 대한 평균이 가장 좋은 포켓몬
-    const lead = trio.reduce((b, i) => (mean(matrix[i]) > mean(matrix[b]) ? i : b), trio[0]);
+    const tr = trioAdj(learned, trio.map((i) => mine[i].speciesId));
+    const score = avg + 0.35 * worst + spread - megaPenalty + tr.adj;
+    // 선봉: 상대 전체(기록이 있으면 상대가 자주 내는 선봉 위주)에 대한 점수가 가장 좋은 포켓몬
+    const lead = trio.reduce((b, i) => (leadScore(i) > leadScore(b) ? i : b), trio[0]);
     const notes: string[] = [];
     if (megas > 1) notes.push('메가진화는 1마리만 가능해서 메가스톤을 든 포켓몬이 2마리면 한 마리는 메가 전 모습으로 싸웁니다.');
     const weak = answers.filter((x) => x.score < 0);
     if (weak.length) notes.push(`확실한 답이 없는 상대: ${weak.map((x) => SPECIES[opps[x.opp].speciesId]?.ko).join(', ')}`);
-    return { members: trio, lead, score, answers, notes, breakdown: { avg, worst, spread, megaPenalty } };
+
+    const history: string[] = [];
+    const ko = (m: TeamMember) => (battleForm(m) ?? SPECIES[m.speciesId])?.ko ?? m.speciesId;
+    if (tr.t) history.push(`이 3마리 조합 기록 ${tallyText(tr.t)} → 조합 점수 ${tr.adj >= 0 ? '+' : ''}${tr.adj.toFixed(2)}`);
+    for (const i of trio) for (let j = 0; j < opps.length; j++) {
+      const l = matrix[i][j].learned;
+      if (l && (verdictOf(l.base) !== verdictOf(matrix[i][j].score) || Math.abs(l.adj) >= 0.4)) history.push(`${ko(mine[i])} vs ${ko(opps[j])}: 기록 ${tallyText(l.tally)}${l.tally.explicit ? ` (피드백 ${l.tally.explicit}번)` : ''} → ${verdictOf(l.base) === verdictOf(matrix[i][j].score) ? `대면 ${verdictOf(l.base)} (기록으로 ${l.adj > 0 ? '더 확실해짐' : '덜 확실해짐'})` : `대면 ${verdictOf(l.base)}에서 ${verdictOf(matrix[i][j].score)}`}`);
+    }
+    const la = leadAdj(learned, mine[lead].speciesId);
+    if (la.t && Math.abs(la.adj) >= 0.1) history.push(`선봉 ${ko(mine[lead])} 기록 ${tallyText(la.t)}`);
+    const rare = opps.map((o, j) => ({ o, w: weight[j] })).filter((x) => bringRate(learned, x.o.speciesId) !== undefined && (x.w <= 0.3 || x.w >= 0.7));
+    for (const x of rare) history.push(`${ko(x.o)}: 기록상 낼 확률 ${Math.round(x.w * 100)}% → ${x.w >= 0.7 ? '더 크게' : '덜'} 반영`);
+    return { members: trio, lead, score, answers, notes, breakdown: { avg, worst, spread, megaPenalty, trio: tr.adj }, history };
   });
   picks.sort((a, b) => b.score - a.score);
   return { matrix, picks: picks.slice(0, count) };
 }
 
-const mean = (row: Duel[]) => row.reduce((a, d) => a + d.score, 0) / Math.max(1, row.length);
 
 // ---------- 추천 이유 ----------
 

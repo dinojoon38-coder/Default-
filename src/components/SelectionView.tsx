@@ -10,7 +10,9 @@ import { pctRange } from '../lib/format';
 import { SpeciesPicker } from './SpeciesPicker';
 import { PartyShelf, type PartyProps } from './PartyShelf';
 import { PhotoImport } from './PhotoImport';
-import type { Slots } from '../lib/parties';
+import { matchingParty, type Slots } from '../lib/parties';
+import { learn, type BattleRecord } from '../lib/battlelog';
+import { BattleHistory, BattleRecorder } from './BattleRecorder';
 
 interface Props extends PartyProps {
   team: TeamMember[];
@@ -20,6 +22,8 @@ interface Props extends PartyProps {
   threats: ThreatInfo[];
   samples: Sample[];
   onEditTeam: () => void;
+  records: BattleRecord[];
+  onRecordsChange: (next: BattleRecord[]) => void;
 }
 
 const nameOf = (m: TeamMember) => (battleForm(m) ?? SPECIES[m.speciesId])?.ko ?? m.speciesId;
@@ -37,7 +41,10 @@ function duelTitle(d: Duel) {
   return `${a}\n${b}\n${d.first === 'me' ? '내가 먼저 움직임' : d.first === 'opp' ? '상대가 먼저 움직임' : '동속'}`;
 }
 
-export function SelectionView({ team, slots, setTeam, threats, samples, onEditTeam, ...partyProps }: Props) {
+export function SelectionView({ team, slots, setTeam, threats, samples, onEditTeam, records, onRecordsChange, ...partyProps }: Props) {
+  const learned = useMemo(() => learn(records), [records]);
+  const [useLearned, setUseLearned] = useState(true);
+  const [notice, setNotice] = useState<{ text: string; undo: () => void } | undefined>();
   const [oppIds, setOppIds] = useState<(string | undefined)[]>(() => {
     const saved = load<(string | null)[]>('md-opp', []).map((x) => (x && SPECIES[x] ? x : undefined));
     return [...saved, ...Array(6).fill(undefined)].slice(0, 6);
@@ -57,8 +64,8 @@ export function SelectionView({ team, slots, setTeam, threats, samples, onEditTe
 
   const oppList = opps.filter((x): x is { member: TeamMember; source: string } => !!x);
   const result = useMemo(
-    () => (team.length >= 3 && oppList.length ? recommendSelection(team, oppList.map((x) => x.member)) : undefined),
-    [team, oppList],
+    () => (team.length >= 3 && oppList.length ? recommendSelection(team, oppList.map((x) => x.member), {}, 3, useLearned ? learned : undefined) : undefined),
+    [team, oppList, learned, useLearned],
   );
 
   const [cell, setCell] = useState<[number, number] | undefined>();
@@ -93,6 +100,7 @@ export function SelectionView({ team, slots, setTeam, threats, samples, onEditTe
           {threats.slice(0, 18).map((t) => (
             <button key={t.id} className={`chip ${oppIds.includes(t.id) ? 'on' : ''}`} onClick={() => addOpp(t.id)}>{t.species.ko}</button>
           ))}
+          <button className="chip" onClick={() => setOppIds(threats.slice(0, 6).map((x) => x.id))}>상위 6마리로 채우기</button>
           <button className="chip" onClick={() => setOppIds(Array(6).fill(undefined))}>비우기</button>
         </div>
         <div className="opp-grid">
@@ -114,6 +122,11 @@ export function SelectionView({ team, slots, setTeam, threats, samples, onEditTe
               내 6마리 중 3마리 조합을 모두 따져, 상대 6마리 각각에 가장 잘 맞서는 내 포켓몬의 대면 점수(압승 +2 ~ 매우 불리 -2)가 높고,
               가장 나쁜 대면도 덜 나쁘고, 셋이 상대를 고르게 나눠 맡는 조합을 골랐습니다.
             </p>
+            {learned.games > 0 && (
+              <label className="check small">
+                <input type="checkbox" checked={useLearned} onChange={(e) => setUseLearned(e.target.checked)} /> 내 기록 {learned.games}판 반영
+              </label>
+            )}
             <div className="pick-list">
               {result.picks.map((p, k) => (
                 <PickCard key={p.members.join()} rank={k} pick={p} result={result} team={team} opps={oppList.map((x) => x.member)} />
@@ -142,8 +155,8 @@ export function SelectionView({ team, slots, setTeam, threats, samples, onEditTe
                       {result.matrix[i].map((d, j) => (
                         <td
                           key={j}
-                          className={`${cellClass(d)} ${cell && cell[0] === i && cell[1] === j ? 'picked' : ''}`}
-                          title={duelTitle(d)}
+                          className={`${cellClass(d)} ${cell && cell[0] === i && cell[1] === j ? 'picked' : ''} ${d.learned ? 'learned' : ''}`}
+                          title={duelTitle(d) + (d.learned ? `\n내 기록 ${d.learned.tally.wins}승 ${d.learned.tally.losses}패 → ${d.learned.adj > 0 ? '+' : ''}${d.learned.adj.toFixed(2)}` : '')}
                           onClick={() => setCell([i, j])}
                         >{d.text}</td>
                       ))}
@@ -158,12 +171,20 @@ export function SelectionView({ team, slots, setTeam, threats, samples, onEditTe
                 <span className={`verdict ${cellClass(result.matrix[cell[0]][cell[1]])}`}>{verdictOf(result.matrix[cell[0]][cell[1]].score)}</span>
                 <p className="small">{duelSentence(result.matrix[cell[0]][cell[1]], nameOf(team[cell[0]]), nameOf(oppList[cell[1]].member))}</p>
                 {(result.matrix[cell[0]][cell[1]].notes ?? []).length > 0 && <p className="muted small">자동 반영: {result.matrix[cell[0]][cell[1]].notes!.join(' · ')}</p>}
+                {result.matrix[cell[0]][cell[1]].learned && (() => { const l = result.matrix[cell[0]][cell[1]].learned!; return <p className="small learned-note">내 기록 {l.tally.wins}승 {l.tally.losses}패{l.tally.explicit ? ` (피드백 ${l.tally.explicit}번)` : ''} 반영: 계산상 {verdictOf(l.base)} → {verdictOf(result.matrix[cell[0]][cell[1]].score)}</p>; })()}
               </div>
             )}
             <p className="muted small">반영하지 않는 것: 교체, 랭크업·상태 이상 기술, 스텔스록 같은 설치 데미지, 회복. 실제 선출은 상대의 선출 경향과 함께 판단하세요.</p>
           </section>
+          <BattleRecorder
+            key={`${team.map((m) => m.speciesId).join()}|${oppList.map((x) => x.member.speciesId).join()}|${result.picks[0]?.members.join()}`}
+            team={team} opps={oppList.map((x) => x.member)} top={result.picks[0]}
+            records={records} onRecordsChange={onRecordsChange} notice={notice} onNotice={setNotice}
+            party={(() => { const p = matchingParty(partyProps.parties, slots); return p && { id: p.id, name: p.name }; })()}
+          />
         </>
       )}
+      <BattleHistory team={team} records={records} onRecordsChange={onRecordsChange} learned={learned} />
     </div>
   );
 }
@@ -184,6 +205,9 @@ function PickCard({ rank, pick, result, team, opps }: { rank: number; pick: Pick
         ))}
       </p>
       <p className="muted small">{ex.summary}</p>
+      {pick.history.length > 0 && (
+        <ul className="pick-history small">{pick.history.map((h) => <li key={h}>📒 {h}</li>)}</ul>
+      )}
       <details open={rank === 0}>
         <summary>왜 이 3마리인가요?</summary>
         <h4>역할 분담</h4>

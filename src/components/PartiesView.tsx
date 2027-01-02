@@ -7,12 +7,14 @@ import { copyParty, matchingParty, newParty, partySlots, type SavedParty, type S
 import { PhotoImport } from './PhotoImport';
 import { TypeBadge } from './Panels';
 import type { PartyProps } from './PartyShelf';
+import { recordStats, type BattleRecord } from '../lib/battlelog';
 
 interface Props extends PartyProps {
   team: Slots;
   setTeam: (t: Slots) => void;
   /** 불러온 뒤 갈 탭 */
   onGo: (tab: 'analyze' | 'select') => void;
+  records: BattleRecord[];
 }
 
 const dateText = (t: number) => {
@@ -43,7 +45,7 @@ function MemberRow({ m }: { m: TeamMember }) {
 }
 
 /** 저장한 파티 목록 탭 */
-export function PartiesView({ parties, onPartiesChange, activePartyId, onActiveParty, team, setTeam, onGo }: Props) {
+export function PartiesView({ parties, onPartiesChange, activePartyId, onActiveParty, team, setTeam, onGo, records }: Props) {
   const [msg, setMsg] = useState<{ text: string; undo?: () => void } | undefined>();
   const [confirmDel, setConfirmDel] = useState<string | undefined>();
   const [copied, setCopied] = useState<string | undefined>();
@@ -130,6 +132,7 @@ export function PartiesView({ parties, onPartiesChange, activePartyId, onActiveP
                 <input aria-label="파티 이름" value={p.name} onChange={(e) => rename(p, e.target.value)} />
                 {isCurrent && <span className="badge new">지금 파티</span>}
                 <span className="muted small">{members.length}마리 · 메가 {megas} · {dateText(p.savedAt)}</span>
+                {(() => { const s = recordStats(records.filter((r) => r.partyId === p.id)); return s.total ? <span className="badge">{s.total}판 {s.wins}승 {s.losses}패</span> : null; })()}
               </div>
               {errors.length > 0 && <p className="warn small">{errors.map((e) => e.message).join(' / ')}</p>}
               <ul className="pm-list">{members.map((m, i) => <MemberRow key={i} m={m} />)}</ul>

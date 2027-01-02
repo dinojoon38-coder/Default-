@@ -637,3 +637,49 @@ describe('기본 파티 (팀 7)', () => {
     expect(copyParty(p).name).toBe('팀 7 복사본');
   });
 });
+import { bringRate, learn, matchupAdj, newRecord, parseFeedback, recordStats, type BattleRecord } from './battlelog';
+
+describe('게임 기록과 학습', () => {
+  const mine = ['dragapult', 'corviknight', 'greninjabond', 'primarina', 'slowkinggalar', 'pyroar'];
+  const opps = ['salamence', 'heatran', 'garchomp', 'primarina', 'gholdengo', 'hippowdon'];
+  it('피드백 글에서 대면·선봉 교훈을 읽음 (주어·「로」·같은 포켓몬 구분)', () => {
+    const l = parseFeedback('드래펄트가 보만다한테 밀렸다. 히드런은 누리레느로 잡았음, 선봉 아머까오 좋았다\n상대 누리레느한테 누리레느가 졌다', mine, opps);
+    expect(l).toEqual([
+      expect.objectContaining({ kind: 'matchup', me: 'dragapult', opp: 'salamence', outcome: 'loss' }),
+      expect.objectContaining({ kind: 'matchup', me: 'primarina', opp: 'heatran', outcome: 'win' }),
+      expect.objectContaining({ kind: 'lead', me: 'corviknight', outcome: 'win' }),
+      expect.objectContaining({ kind: 'matchup', me: 'primarina', opp: 'primarina', outcome: 'loss' }),
+    ]);
+    // 상대가 주어면 뒤집음, 「못 이김」은 패
+    expect(parseFeedback('한카리아스가 화염레오 원킬냄', mine, opps)[0]).toMatchObject({ me: 'pyroar', opp: 'garchomp', outcome: 'loss' });
+    expect(parseFeedback('야도킹으로 타부자고 못 이김', mine, opps)[0]).toMatchObject({ me: 'slowkinggalar', opp: 'gholdengo', outcome: 'loss' });
+    expect(parseFeedback('그냥 운이 없었다', mine, opps)).toEqual([]);
+  });
+  it('졌다는 기록이 쌓이면 그 대면 점수와 추천이 바뀜', () => {
+    const team = mine.map((id) => generateSet(id)!.member);
+    const opp = opps.map((id) => generateSet(id, { mega: true })!.member);
+    const before = recommendSelection(team, opp);
+    const rec = (i: number): BattleRecord => newRecord({
+      mine, oppTeam: opps, picked: ['dragapult', 'primarina', 'corviknight'], lead: 'dragapult',
+      oppPicked: ['salamence', 'heatran', 'garchomp'], oppLead: 'salamence', result: 'loss',
+      lessons: [{ kind: 'matchup', me: 'dragapult', opp: 'salamence', outcome: 'loss' }],
+    }, 1000 + i);
+    const L = learn([rec(1), rec(2)]);
+    expect(matchupAdj(L, 'dragapult', 'salamence').adj).toBeLessThan(-0.6);
+    // 직접 적은 대면은 판 결과로 한 번 더 깎지 않음, 나머지 낸 포켓몬끼리는 조금만
+    expect(L.matchups['dragapult|salamence'].n).toBe(2);
+    expect(matchupAdj(L, 'primarina', 'heatran').adj).toBeLessThan(0);
+    expect(matchupAdj(L, 'primarina', 'heatran').adj).toBeGreaterThanOrEqual(-0.3);
+    // 낸 적 없는 타부자고·하마돈은 낼 확률이 낮게
+    expect(bringRate(L, 'gholdengo')).toBeLessThan(0.3);
+    expect(bringRate(L, 'salamence')).toBeGreaterThan(0.7);
+    const after = recommendSelection(team, opp, {}, 3, L);
+    const d = after.matrix[0][0];
+    expect(d.learned).toBeDefined();
+    expect(d.score).toBeLessThan(before.matrix[0][0].score);
+    expect(after.picks[0].history.length).toBeGreaterThan(0);
+    // 기록이 없으면 예전과 똑같음
+    expect(recommendSelection(team, opp, {}, 3, learn([])).picks.map((p) => p.members)).toEqual(before.picks.map((p) => p.members));
+    expect(recordStats([rec(1)])).toMatchObject({ total: 1, wins: 0, losses: 1 });
+  });
+});

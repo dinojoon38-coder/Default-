@@ -464,3 +464,23 @@ button.danger { border-color: var(--danger); color: var(--danger); }
   .tab-long { display: none; }
   .tab-short { display: inline; }
 }
+
+/* 게임 결과 기록 */
+.recorder h4 { margin: 12px 0 4px; }
+.feedback-box { width: 100%; min-height: 72px; box-sizing: border-box; }
+.lessons { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 6px 0; }
+.chip.lesson { display: inline-flex; align-items: center; gap: 4px; }
+.chip.lesson.win { border-color: var(--good); }
+.chip.lesson.loss { border-color: var(--danger); }
+.chip.lesson .x { border: 0; background: none; min-height: 0; padding: 0 2px; cursor: pointer; font-size: 1rem; line-height: 1; }
+.manual-lesson { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+.manual-lesson select { max-width: 45%; }
+.chip.result-win.on { background: color-mix(in srgb, var(--good) 18%, var(--panel)); border-color: var(--good); }
+.chip.result-loss.on { background: color-mix(in srgb, var(--danger) 14%, var(--panel)); border-color: var(--danger); }
+.pick-history { list-style: none; padding: 6px 8px; margin: 6px 0; background: var(--soft); border-radius: 8px; display: grid; gap: 2px; }
+td.learned { box-shadow: inset 0 0 0 2px #7048e8; }
+.learned-note { color: #5f3dc4; }
+.record-list { list-style: none; padding: 0; display: grid; gap: 6px; }
+.record-list li { border: 1px solid var(--line); border-left: 4px solid var(--good); border-radius: 8px; padding: 6px 8px; }
+.record-list li.loss { border-left-color: var(--danger); }
+.record-list p { margin: 2px 0; }
