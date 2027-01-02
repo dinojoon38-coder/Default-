@@ -443,3 +443,24 @@ table.quick-builds tr.ref td { color: var(--muted); }
 .photo-thumbs img { height: 96px; max-width: 160px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); display: block; }
 .photo-thumbs .chip { position: absolute; top: 2px; right: 2px; min-height: 26px; padding: 0 8px; background: var(--panel); }
 .photo-done { margin-top: 6px; }
+
+/* 내 파티 탭 */
+.tab-short { display: none; }
+.party-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: 12px; }
+.party-card { margin: 0; }
+.party-card.current { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); }
+.party-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px; }
+.party-card-head input { flex: 1 1 160px; min-width: 0; font-weight: 700; font-size: 1.05rem; }
+.pm-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
+.pm { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pm-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pm-head .types { display: inline-flex; gap: 3px; margin-left: auto; }
+.pm-meta { display: flex; flex-wrap: wrap; gap: 2px 8px; }
+.party-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+button.danger { border-color: var(--danger); color: var(--danger); }
+@media (max-width: 640px) {
+  .tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .tabs button { white-space: normal; line-height: 1.2; padding: 8px 2px; font-size: 0.8rem; overflow: visible; }
+  .tab-long { display: none; }
+  .tab-short { display: inline; }
+}

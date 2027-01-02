@@ -13,13 +13,16 @@ import { CalcView } from './components/CalcView';
 import { SelectionView } from './components/SelectionView';
 import { QuickSearch } from './components/QuickSearch';
 import { BATTLE_SOURCE } from './lib/battledata';
-import { loadParties, type SavedParty } from './lib/parties';
+import { loadParties, withSeeds, type SavedParty } from './lib/parties';
+import { SEED_PARTIES } from './data/seedParties';
+import { PartiesView } from './components/PartiesView';
 import type { PartyProps } from './components/PartyShelf';
 
-type Tab = 'build' | 'analyze' | 'select' | 'search' | 'calc' | 'meta';
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'build', label: '파티 자동 구성' },
+type Tab = 'build' | 'analyze' | 'parties' | 'select' | 'search' | 'calc' | 'meta';
+const TABS: { id: Tab; label: string; short?: string }[] = [
+  { id: 'build', label: '파티 자동 구성', short: '자동 구성' },
   { id: 'analyze', label: '분석·피드백' },
+  { id: 'parties', label: '내 파티' },
   { id: 'select', label: '선출 추천' },
   { id: 'search', label: '빠른 검색' },
   { id: 'calc', label: '데미지 계산' },
@@ -45,7 +48,13 @@ export default function App() {
     onSave: (m: TeamMember) => setSamples([newSample(m), ...samples]),
     onChange: (next: Sample[]) => setSamples(next),
   };
-  const [parties, setPartiesState] = useState<SavedParty[]>(() => loadParties(load<unknown>('md-parties', [])));
+  const [parties, setPartiesState] = useState<SavedParty[]>(() => {
+    const saved = loadParties(load<unknown>('md-parties', []));
+    const seeded = load<string[]>('md-seeded', []);
+    const r = withSeeds(saved, SEED_PARTIES, Array.isArray(seeded) ? seeded : []);
+    if (r.parties !== saved) { save('md-parties', r.parties); save('md-seeded', r.seeded); }
+    return r.parties;
+  });
   const [activePartyId, setActivePartyId] = useState<string | undefined>(() => load<string | null>('md-party-active', null) ?? undefined);
   const partyProps: PartyProps = {
     parties,
@@ -89,7 +98,8 @@ export default function App() {
         <nav className="tabs">
           {TABS.map((t) => (
             <button key={t.id} className={tab === t.id ? 'active' : ''} onClick={() => go(t.id)}>
-              {t.label}{t.id === 'analyze' && members.length > 0 && <span className="count">{members.length}</span>}
+              <span className={t.short ? 'tab-long' : undefined}>{t.label}</span>{t.short && <span className="tab-short">{t.short}</span>}{t.id === 'analyze' && members.length > 0 && <span className="count">{members.length}</span>}
+              {t.id === 'parties' && parties.length > 0 && <span className="count">{parties.length}</span>}
             </button>
           ))}
         </nav>
@@ -105,6 +115,7 @@ export default function App() {
           />
         )}
         {tab === 'analyze' && <AnalysisView team={team} setTeam={setTeam} threats={threats} usageRanking={ranking} {...sampleActions} {...partyProps} />}
+        {tab === 'parties' && <PartiesView {...partyProps} team={team} setTeam={setTeam} onGo={go} />}
         {tab === 'search' && <QuickSearch team={members} threats={threats} />}
         {tab === 'select' && <SelectionView team={members} slots={team} setTeam={setTeam} threats={threats} samples={samples} {...partyProps} onEditTeam={() => go('analyze')} />}
         {tab === 'calc' && <CalcView team={members} threats={threats} {...sampleActions} />}

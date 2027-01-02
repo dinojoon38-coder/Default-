@@ -611,3 +611,29 @@ describe('실제 캡처 (팀 7)', () => {
   });
 });
 import { calcStats as calcStatsT } from './team';
+import { withSeeds, copyParty } from './parties';
+import { SEED_PARTIES } from '../data/seedParties';
+
+describe('기본 파티 (팀 7)', () => {
+  it('처음 한 번만 넣고, 지운 뒤에는 다시 안 넣음', () => {
+    const first = withSeeds([], SEED_PARTIES, []);
+    expect(first.parties.map((p) => p.name)).toEqual(['팀 7']);
+    expect(first.seeded).toEqual(['seed-team7']);
+    const again = withSeeds(first.parties, SEED_PARTIES, first.seeded);
+    expect(again.parties).toBe(first.parties);
+    expect(withSeeds([], SEED_PARTIES, first.seeded).parties).toEqual([]);
+  });
+  it('팀 7 스펙이 캡처의 실수치와 같음', () => {
+    const [p] = withSeeds([], SEED_PARTIES, []).parties;
+    const team = partySlots(p).filter((m): m is NonNullable<typeof m> => !!m);
+    expect(team.map((m) => m.speciesId)).toEqual(['dragapult', 'corviknight', 'greninjabond', 'primarina', 'slowkinggalar', 'pyroar']);
+    const real = [
+      [163, 189, 95, 108, 97, 194], [205, 107, 172, 73, 107, 78], [149, 103, 87, 155, 91, 191],
+      [187, 94, 125, 160, 136, 72], [201, 85, 109, 130, 171, 45], [161, 79, 94, 161, 86, 173],
+    ];
+    team.forEach((m, i) => expect(Object.values(calcStatsT(SPECIES[m.speciesId], m))).toEqual(real[i]));
+    expect(team.every((m) => m.moveIds.length === 4 && m.abilityId && m.itemId)).toBe(true);
+    expect(validateTeam(team).filter((x) => x.severity === 'error')).toEqual([]);
+    expect(copyParty(p).name).toBe('팀 7 복사본');
+  });
+});

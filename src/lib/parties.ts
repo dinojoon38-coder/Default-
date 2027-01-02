@@ -1,7 +1,8 @@
 // 저장해 둔 내 파티 (여러 개). 분석·피드백 탭에서 저장하고, 어느 탭에서든 불러옵니다.
 import { SPECIES } from './dex';
-import { battleForm, type TeamMember } from './team';
+import { battleForm, importTeam, type TeamMember } from './team';
 import { cloneMember } from './samples';
+import type { SeedParty } from '../data/seedParties';
 
 export interface SavedParty {
   id: string;
@@ -59,4 +60,17 @@ export function partyMembers(p: SavedParty): string[] {
 export function loadParties(raw: unknown): SavedParty[] {
   if (!Array.isArray(raw)) return [];
   return raw.filter((p): p is SavedParty => !!p && typeof p.id === 'string' && Array.isArray(p.members));
+}
+
+/** 아직 넣은 적 없는 기본 파티를 목록 앞에 추가. seeded = 이미 넣은 적 있는 id */
+export function withSeeds(parties: SavedParty[], seeds: SeedParty[], seeded: string[], now = Date.now()): { parties: SavedParty[]; seeded: string[] } {
+  const todo = seeds.filter((s) => !seeded.includes(s.id) && !parties.some((p) => p.id === s.id));
+  if (!todo.length) return { parties, seeded };
+  const added = todo.map((s) => ({ ...newParty(importTeam(s.text).team, s.name, now), id: s.id }));
+  return { parties: [...added, ...parties], seeded: [...seeded, ...todo.map((s) => s.id)] };
+}
+
+/** 복제 */
+export function copyParty(p: SavedParty, now = Date.now()): SavedParty {
+  return { ...newParty(partySlots(p), `${p.name} 복사본`, now) };
 }
